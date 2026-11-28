@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Hotspot Gateway</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+:root{
+  --bg:#f4f5f6;--panel:#fff;--side:#fff;--line:#e3e5e8;--line2:#eef0f2;--hover:#f2f4f6;
+  --tx:#212327;--tx2:#6b727c;--tx3:#9aa1aa;
+  --pri:#006fff;--pri-h:#005ce0;--pri-bg:#e5efff;
+  --ok:#1fa35c;--ok-bg:#e3f5ea;--warn:#d98e04;--warn-bg:#fdf3dd;--bad:#e1424a;--bad-bg:#fde8e9;--idle:#b6bcc4;
+  --shadow:0 8px 28px rgba(16,24,40,.14);--r:6px;
+  --f:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#101113;--panel:#1a1b1e;--side:#16171a;--line:#2a2c31;--line2:#232529;--hover:#222429;
+  --tx:#e7e8ea;--tx2:#a1a6ae;--tx3:#6f757e;
+  --pri:#2f86ff;--pri-h:#4a96ff;--pri-bg:#13284a;
+  --ok:#2fbf71;--ok-bg:#123222;--warn:#f0a91a;--warn-bg:#3a2c0d;--bad:#f0565d;--bad-bg:#3d1719;--idle:#4b5059;
+  --shadow:0 8px 28px rgba(0,0,0,.5);
+}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:13px/1.5 var(--f);background:var(--bg);color:var(--tx);-webkit-font-smoothing:antialiased}
+a{color:var(--pri);text-decoration:none;cursor:pointer}a:hover{text-decoration:underline}
+svg{flex:none}
+.hidden{display:none!important}
+.mut{color:var(--tx2)}.small{font-size:12px}
+
+/* ---------- shell ---------- */
+header{position:fixed;inset:0 0 auto 0;height:50px;background:var(--panel);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:12px;padding:0 16px;z-index:20}
+.logo{width:26px;height:26px;border-radius:7px;background:var(--pri);display:grid;place-items:center}
+.brand{font-weight:600;font-size:14px;white-space:nowrap}
+.crumb{color:var(--tx3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grow{flex:1}
+nav{position:fixed;top:50px;bottom:0;left:0;width:208px;background:var(--side);border-right:1px solid var(--line);padding:10px 8px;z-index:10}
+nav a{display:flex;align-items:center;gap:12px;height:36px;padding:0 12px;border-radius:var(--r);color:var(--tx2);font-weight:500;margin-bottom:2px}
+nav a:hover{background:var(--hover);text-decoration:none;color:var(--tx)}
+nav a.on{background:var(--pri-bg);color:var(--pri)}
+nav .foot{position:absolute;bottom:12px;left:20px;right:12px;color:var(--tx3);font-size:11px}
+main{padding:74px 28px 40px 236px;max-width:1240px}
+.ph{display:flex;align-items:center;gap:10px;margin:0 0 18px;flex-wrap:wrap}
+.ph h1{font-size:20px;font-weight:600;margin:0;flex:1;min-width:150px}
+@media (max-width:760px){
+  nav{top:auto;bottom:0;height:58px;width:100%;display:flex;justify-content:space-around;padding:6px;border-right:0;border-top:1px solid var(--line)}
+  nav a{flex-direction:column;gap:2px;height:46px;font-size:11px;padding:4px 10px;justify-content:center;margin:0}
+  nav .foot{display:none}
+  main{padding:66px 16px 80px}
+  .crumb{display:none}
+}
+
+/* ---------- elements ---------- */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-bottom:16px}
+.card>.hd{display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line2);font-weight:600;font-size:14px}
+.card>.bd{padding:16px 18px}
+.grid{display:grid;gap:16px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.g4{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.btn{font:inherit;font-weight:500;height:32px;padding:0 14px;border-radius:4px;border:1px solid transparent;cursor:pointer;
+  display:inline-flex;align-items:center;gap:6px;white-space:nowrap;background:var(--pri);color:#fff}
+.btn:hover{background:var(--pri-h)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.sec{background:var(--panel);color:var(--tx);border-color:var(--line)}
+.btn.sec:hover{background:var(--hover)}
+.btn.danger{background:var(--panel);color:var(--bad);border-color:var(--line)}
+.btn.danger:hover{background:var(--bad-bg)}
+.btn.ghost{background:none;color:var(--tx2);padding:0 8px}
+.btn.ghost:hover{background:var(--hover);color:var(--tx)}
+.ibtn{width:30px;height:30px;padding:0;justify-content:center}
+label.f{display:block;margin-bottom:14px}
+label.f>span{display:block;color:var(--tx2);font-size:12px;margin-bottom:5px;font-weight:500}
+input[type=text],input[type=password],input[type=number]{font:inherit;height:32px;width:100%;padding:0 10px;border:1px solid var(--line);
+  border-radius:4px;background:var(--panel);color:var(--tx);outline:none}
+input:focus{border-color:var(--pri);box-shadow:0 0 0 3px var(--pri-bg)}
+.help{font-size:12px;color:var(--tx3);margin-top:5px}
+.suffix{display:flex;align-items:center;gap:8px}.suffix input{max-width:120px}
+.switch{position:relative;display:inline-block;width:34px;height:20px;flex:none}
+.switch input{opacity:0;width:0;height:0}
+.switch i{position:absolute;inset:0;background:var(--idle);border-radius:20px;transition:.15s;cursor:pointer}
+.switch i:before{content:"";position:absolute;width:16px;height:16px;left:2px;top:2px;background:#fff;border-radius:50%;transition:.15s}
+.switch input:checked+i{background:var(--pri)}.switch input:checked+i:before{transform:translateX(14px)}
+.pill{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:11px;font-size:12px;font-weight:500;
+  background:var(--hover);color:var(--tx2);white-space:nowrap}
+.pill:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.bad{background:var(--bad-bg);color:var(--bad)}.pill.pri{background:var(--pri-bg);color:var(--pri)}
+.pill.plain:before{display:none}
+table{width:100%;border-collapse:collapse}
+th{font-weight:500;color:var(--tx2);font-size:12px;text-align:left;padding:10px 18px;border-bottom:1px solid var(--line)}
+td{padding:11px 18px;border-bottom:1px solid var(--line2);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:var(--hover)}
+.kv{display:grid;grid-template-columns:minmax(120px,auto) 1fr;gap:9px 18px}
+.kv>div:nth-child(odd){color:var(--tx2)}
+.kv>div:nth-child(even){overflow-wrap:anywhere}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+.empty{padding:36px 18px;text-align:center;color:var(--tx2)}
+.empty svg{color:var(--tx3);margin-bottom:8px}
+
+/* ---------- dashboard ---------- */
+.hero{display:flex;align-items:center;gap:18px;padding:20px 18px;flex-wrap:wrap}
+.hero .ic{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:var(--hover);color:var(--tx2)}
+.hero .t{font-size:18px;font-weight:600}
+.s-STANDBY .ic{background:var(--ok-bg);color:var(--ok)}
+.s-ACTIVE .ic{background:var(--pri-bg);color:var(--pri)}
+.s-ACTIVATING .ic,.s-DRAINING .ic{background:var(--warn-bg);color:var(--warn)}
+.s-FAILED .ic{background:var(--bad-bg);color:var(--bad)}
+.topo{display:flex;align-items:flex-start;padding:22px 18px 18px;overflow-x:auto}
+.node{display:flex;flex-direction:column;align-items:center;gap:6px;width:118px;flex:none;text-align:center}
+.node .n{width:46px;height:46px;border-radius:12px;border:1px solid var(--line);display:grid;place-items:center;background:var(--panel);color:var(--tx3)}
+.node.on .n{color:var(--pri);border-color:var(--pri)}
+.node.okn .n{color:var(--ok);border-color:var(--ok)}
+.node b{font-weight:500;font-size:12px}
+.node small{color:var(--tx3);font-size:11px;max-width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.link{flex:1;min-width:40px;height:2px;margin-top:23px;background:repeating-linear-gradient(90deg,var(--idle) 0 5px,transparent 5px 10px);position:relative}
+.link span{position:absolute;top:-18px;left:0;right:0;text-align:center;font-size:10px;color:var(--tx3);text-transform:uppercase;letter-spacing:.04em}
+.link.ok{background:var(--ok)}
+.link.on{background:repeating-linear-gradient(90deg,var(--pri) 0 8px,transparent 8px 12px);background-size:24px 2px;animation:flow .7s linear infinite}
+@keyframes flow{to{background-position:24px 0}}
+@media (prefers-reduced-motion:reduce){.link.on{animation:none}}
+.tile{padding:16px 18px}
+.tile .l{color:var(--tx2);font-size:12px;font-weight:500}
+.tile .v{font-size:22px;font-weight:600;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .v small{font-size:13px;font-weight:500;color:var(--tx2);margin-left:3px}
+.bars{display:inline-flex;align-items:flex-end;gap:2px;height:14px;vertical-align:-2px}
+.bars i{width:3px;background:var(--idle);border-radius:1px}.bars i.f{background:var(--ok)}
+
+/* ---------- drawer / modal / toast / banner ---------- */
+.scrim{position:fixed;inset:0;background:rgba(10,14,20,.38);z-index:40}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(420px,100%);background:var(--panel);z-index:41;box-shadow:var(--shadow);
+  display:flex;flex-direction:column;animation:slide .16s ease-out}
+@keyframes slide{from{transform:translateX(30px);opacity:.4}}
+.drawer .hd{display:flex;align-items:center;padding:0 10px 0 20px;height:56px;border-bottom:1px solid var(--line);font-weight:600;font-size:15px}
+.drawer .bd{padding:20px;overflow:auto;flex:1}
+.drawer .ft{padding:14px 20px;border-top:1px solid var(--line);display:flex;gap:8px}
+.modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,calc(100% - 32px));background:var(--panel);
+  border-radius:10px;box-shadow:var(--shadow);z-index:41;padding:26px}
+.modal h2,.auth h2{margin:14px 0 6px;font-size:18px;font-weight:600}
+.modal p,.auth p{margin:0 0 18px;color:var(--tx2)}
+.auth{max-width:380px;margin:12vh auto 0;padding:30px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+@media (max-width:760px){.auth{margin:40px 16px}}
+.toasts{position:fixed;right:20px;bottom:20px;z-index:60;display:flex;flex-direction:column;gap:8px}
+@media (max-width:760px){.toasts{left:16px;right:16px;bottom:72px}}
+.toast{background:#23262b;color:#fff;padding:10px 14px;border-radius:6px;box-shadow:var(--shadow);display:flex;gap:8px;align-items:center;max-width:420px}
+.toast.err{background:var(--bad)}
+.banner{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:8px;margin-bottom:16px;background:var(--warn-bg);color:var(--tx);border:1px solid transparent}
+.banner svg{color:var(--warn)}
+.net{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line2)}
+.net:last-child{border-bottom:0}
+.err-t{color:var(--bad);font-size:12px;min-height:18px;margin-top:-4px}
+@media (max-width:760px){
+  .topo{padding:18px 10px 14px}
+  .node{width:66px}.node b{font-size:11px;line-height:1.25}.node small{max-width:66px}
+  .link{min-width:12px}.link span{display:none}
+  .hero{gap:12px}.hero .ic{width:42px;height:42px}
+  .hide-m{display:none}
+  th,td{padding:10px 10px}
+}
+</style>
+</head>
+<body>
+
+<!-- ============ login / setup / blocked screens ============ -->
+<div id="authView" class="hidden">
+  <form class="auth" id="loginForm">
+    <div class="logo" style="width:40px;height:40px;border-radius:10px"><svg width="22" height="22"><use href="#i-logo"/></svg></div>
+    <h2>Sign in</h2>
+    <p>Hotspot Gateway <span class="mono" id="loginHost"></span></p>
+    <label class="f"><span>Password</span><input type="password" id="loginPw" autocomplete="current-password" autofocus></label>
+    <div class="err-t" id="loginErr"></div>
+    <button class="btn" style="width:100%;justify-content:center">Sign in</button>
+    <p class="small" style="margin:16px 0 0">Forgot it? On the gateway run <span class="mono">sudo uhg reset-password</span>.</p>
+  </form>
+</div>
+<div id="blockedView" class="hidden">
+  <div class="auth">
+    <div class="logo" style="width:40px;height:40px;border-radius:10px"><svg width="22" height="22"><use href="#i-logo"/></svg></div>
+    <h2>Set up from your local network</h2>
+    <p>This gateway has no password yet. For safety, it can only be configured from a device on your local network until one is set.</p>
+  </div>
+</div>
+
+<!-- ============ app ============ -->
+<div id="appView" class="hidden">
+<header>
+  <div class="logo"><svg width="16" height="16"><use href="#i-logo"/></svg></div>
+  <div class="brand">Hotspot Gateway</div>
+  <div class="crumb" id="crumb"></div>
+  <div class="grow"></div>
+  <span class="pill" id="hdrState">…</span>
+  <button class="btn ghost ibtn" id="logoutBtn" title="Sign out"><svg width="18" height="18"><use href="#i-logout"/></svg></button>
+</header>
+<nav>
+  <a href="#dashboard" data-p="dashboard"><svg width="20" height="20"><use href="#i-dash"/></svg>Dashboard</a>
+  <a href="#hotspots" data-p="hotspots"><svg width="20" height="20"><use href="#i-wifi"/></svg>Hotspots</a>
+  <a href="#activity" data-p="activity"><svg width="20" height="20"><use href="#i-list"/></svg>Activity</a>
+  <a href="#settings" data-p="settings"><svg width="20" height="20"><use href="#i-gear"/></svg>Settings</a>
+  <div class="foot" id="navFoot"></div>
+</nav>
+<main>
+  <div class="banner hidden" id="openBanner"><svg width="18" height="18"><use href="#i-warn"/></svg>
+    <div class="grow">No password is set. Anyone on your local network can change this gateway's settings.</div>
+    <button class="btn" data-act="showSetup">Set Password</button></div>
+
+  <!-- dashboard -->
+  <section data-page="dashboard">
+    <div class="ph"><h1>Dashboard</h1>
+      <button class="btn sec hidden" id="endTestBtn" data-act="endTest">End Test</button>
+      <button class="btn" id="testBtn" data-act="startTest"><svg width="16" height="16"><use href="#i-play"/></svg>Test Failover</button></div>
+    <div class="card" id="heroCard">
+      <div class="hero"><div class="ic"><svg width="26" height="26"><use href="#i-shield"/></svg></div>
+        <div class="grow"><div class="t" id="stTitle">…</div><div class="mut" id="stDesc"></div></div>
+        <div class="mut small" id="stSince" style="text-align:right"></div></div>
+      <div class="topo" style="border-top:1px solid var(--line2)">
+        <div class="node" id="nUdm"><div class="n"><svg width="24" height="24"><use href="#i-router"/></svg></div><b>UniFi<span class="hide-m"> Gateway</span></b><small id="nUdmS"></small></div>
+        <div class="link" id="lGre"><span>GRE tunnel</span></div>
+        <div class="node on" id="nMe"><div class="n"><svg width="24" height="24"><use href="#i-box"/></svg></div><b><span class="hide-m">This </span>Gateway</b><small id="nMeS"></small></div>
+        <div class="link" id="lWifi"><span>Wi-Fi</span></div>
+        <div class="node" id="nHs"><div class="n"><svg width="24" height="24"><use href="#i-phone"/></svg></div><b>Hotspot</b><small id="nHsS"></small></div>
+        <div class="link" id="lNet"><span>Cellular</span></div>
+        <div class="node" id="nNet"><div class="n"><svg width="24" height="24"><use href="#i-globe"/></svg></div><b>Internet</b><small>&nbsp;</small></div>
+      </div>
+    </div>
+    <div class="grid g4" style="margin-bottom:16px">
+      <div class="card tile" style="margin:0"><div class="l">Failovers</div><div class="v" id="tFail">–</div></div>
+      <div class="card tile" style="margin:0"><div class="l">Data via Hotspot</div><div class="v" id="tData">–</div></div>
+      <div class="card tile" style="margin:0"><div class="l">Hotspot Signal</div><div class="v" id="tSig">–</div></div>
+      <div class="card tile" style="margin:0"><div class="l">Last UniFi Contact</div><div class="v" id="tInf">–</div></div>
+    </div>
+    <div class="grid g2">
+      <div class="card" style="margin:0"><div class="hd">UniFi Network</div><div class="bd"><div class="kv" id="kvUnifi"></div></div></div>
+      <div class="card" style="margin:0"><div class="hd">Hotspot Link</div><div class="bd"><div class="kv" id="kvLink"></div></div></div>
+    </div>
+  </section>
+
+  <!-- hotspots -->
+  <section data-page="hotspots" class="hidden">
+    <div class="ph"><h1>Hotspots</h1>
+      <button class="btn sec" data-act="openScan"><svg width="16" height="16"><use href="#i-search"/></svg>Scan Nearby</button>
+      <button class="btn" data-act="openHs"><svg width="16" height="16"><use href="#i-plus"/></svg>Add Hotspot</button></div>
+    <div class="card">
+      <div id="hsEmpty" class="empty hidden"><svg width="40" height="40"><use href="#i-wifi"/></svg>
+        <div style="font-weight:600;color:var(--tx)">No hotspots yet</div>
+        <div>Add your phone's or tablet's Personal Hotspot. It is only joined while UniFi has failed over.</div>
+        <div style="margin-top:14px"><button class="btn" data-act="openHs">Add Hotspot</button></div></div>
+      <div style="overflow-x:auto"><table id="hsTable"><thead><tr><th>Name</th><th class="hide-m">Security</th><th class="hide-m">Priority</th><th>Status</th><th>Enabled</th><th style="width:80px"></th></tr></thead>
+        <tbody id="hsBody"></tbody></table></div>
+    </div>
+    <p class="mut small">When UniFi fails over, enabled hotspots are tried from highest to lowest priority (visible ones first). Passwords are stored on the gateway and never shown again.
+      iPhone/iPad: keep the Personal Hotspot screen open while testing, and turn on <i>Maximize Compatibility</i> if this gateway's Wi-Fi is 2.4 GHz only.</p>
+  </section>
+
+  <!-- activity -->
+  <section data-page="activity" class="hidden">
+    <div class="ph"><h1>Activity</h1></div>
+    <div class="card"><div style="overflow-x:auto"><table><thead><tr><th>Time</th><th>Change</th><th>Reason</th></tr></thead><tbody id="evBody"></tbody></table></div>
+      <div id="evEmpty" class="empty hidden">No state changes yet.</div></div>
+  </section>
+
+  <!-- settings -->
+  <section data-page="settings" class="hidden">
+    <div class="ph"><h1>Settings</h1></div>
+    <div class="grid g2">
+      <div class="card" style="margin:0"><div class="hd">Failback</div><div class="bd">
+        <form id="setForm">
+          <label class="f"><span>Disconnect Delay</span>
+            <div class="suffix"><input type="number" id="idle" min="30" max="3600" required><span class="mut">seconds</span></div>
+            <div class="help">After UniFi returns to its primary WAN, leave the hotspot once there has been no client traffic for this long
+              (plus <span id="drainS">20</span> s to let connections finish). Traffic returning within the window, e.g. a flapping WAN1, keeps the hotspot connected.</div></label>
+          <button class="btn">Apply Changes</button>
+        </form></div></div>
+      <div class="card" style="margin:0"><div class="hd">Security</div><div class="bd">
+        <form id="pwForm">
+          <label class="f" id="curPwRow"><span>Current Password</span><input type="password" id="curPw" autocomplete="current-password"></label>
+          <label class="f"><span>New Password</span><input type="password" id="newPw" autocomplete="new-password"></label>
+          <label class="f"><span>Confirm New Password</span><input type="password" id="newPw2" autocomplete="new-password"></label>
+          <div class="err-t" id="pwErr"></div>
+          <button class="btn" id="pwBtn">Change Password</button>
+        </form></div></div>
+      <div class="card" style="margin:0;grid-column:1/-1"><div class="hd">Device</div><div class="bd"><div class="kv" id="kvDev"></div></div></div>
+    </div>
+  </section>
+</main>
+</div>
+
+<!-- ============ overlays ============ -->
+<div class="scrim hidden" id="scrim"></div>
+<div class="drawer hidden" id="hsDrawer">
+  <div class="hd"><span class="grow" id="hsTitle">Add Hotspot</span><button class="btn ghost ibtn" data-act="closeAll"><svg width="18" height="18"><use href="#i-x"/></svg></button></div>
+  <form class="bd" id="hsForm">
+    <label class="f"><span>Network Name (SSID)</span><input type="text" id="fSsid" list="ssidList" required maxlength="32" autocomplete="off"></label>
+    <datalist id="ssidList"></datalist>
+    <label class="f"><span>Password</span><input type="password" id="fPsk" autocomplete="new-password">
+      <div class="help" id="fPskHelp">8–63 characters. Leave empty for an open network.</div></label>
+    <label class="f"><span>Priority</span><input type="number" id="fPrio" value="10" min="0" max="1000">
+      <div class="help">Higher is tried first.</div></label>
+    <label class="f" style="display:flex;align-items:center;gap:10px"><span class="grow" style="margin:0;font-size:13px;color:var(--tx)">Enabled</span>
+      <span class="switch"><input type="checkbox" id="fOn" checked><i></i></span></label>
+    <div class="err-t" id="hsErr"></div>
+    <button type="submit" class="hidden"></button>
+  </form>
+  <div class="ft"><button class="btn" data-act="saveHsForm">Save</button><button class="btn sec" data-act="closeAll">Cancel</button>
+    <div class="grow"></div><button class="btn danger hidden" id="hsDel" data-act="delHs">Remove</button></div>
+</div>
+<div class="drawer hidden" id="scanDrawer">
+  <div class="hd"><span class="grow">Nearby Networks</span><button class="btn ghost ibtn" data-act="closeAll"><svg width="18" height="18"><use href="#i-x"/></svg></button></div>
+  <div class="bd" id="scanBody"></div>
+  <div class="ft"><button class="btn sec" data-act="doScan"><svg width="16" height="16"><use href="#i-refresh"/></svg>Rescan</button></div>
+</div>
+<div class="modal hidden" id="setupModal">
+  <div class="logo" style="width:40px;height:40px;border-radius:10px"><svg width="22" height="22"><use href="#i-lock"/></svg></div>
+  <h2>Secure your gateway</h2>
+  <p>Choose a password for this web interface. Until you do, anyone on your local network can change its settings.</p>
+  <form id="setupForm">
+    <label class="f"><span>Password</span><input type="password" id="sPw" autocomplete="new-password"></label>
+    <label class="f"><span>Confirm Password</span><input type="password" id="sPw2" autocomplete="new-password"></label>
+    <div class="err-t" id="setupErr"></div>
+    <div style="display:flex;gap:8px;align-items:center"><button class="btn">Set Password</button><div class="grow"></div>
+      <a data-act="skipSetup">Skip for now</a></div>
+  </form>
+</div>
+<div class="toasts" id="toasts"></div>
+
+<!-- ============ icons (simple line icons) ============ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <defs>
+  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M5 10.5a10 10 0 0 1 14 0M8.2 14a5.5 5.5 0 0 1 7.6 0" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.6" r="1.8" fill="#fff"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="8" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/><rect x="3.5" y="14.5" width="7" height="6" rx="1.5"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.8 12.6a9 9 0 0 1 12.4 0M9.1 16.1a4.3 4.3 0 0 1 5.8 0"/><circle cx="12" cy="19.3" r=".9" fill="currentColor"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r=".9" fill="currentColor"/><circle cx="4.5" cy="12" r=".9" fill="currentColor"/><circle cx="4.5" cy="18" r=".9" fill="currentColor"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.8l1.6 2.3 2.8-.6.6 2.8 2.3 1.6-1.3 2.5 1.3 2.5-2.3 1.6-.6 2.8-2.8-.6L12 21.2l-1.6-2.3-2.8.6-.6-2.8-2.3-1.6L6 12.6 4.7 10.1 7 8.5l.6-2.8 2.8.6z"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14M10 16l4-4-4-4M14 12H4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a.8.8 0 0 0 1.2.7l10.4-6.5a.8.8 0 0 0 0-1.4L9.2 4.8A.8.8 0 0 0 8 5.5z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.3 2.3 4.2-4.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-router" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="2.5" y="8" width="19" height="8" rx="2"/><path d="M6 12h.01M9 12h.01M13 12h5"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 11.5a5 5 0 0 1 7 0M10.3 14a2.4 2.4 0 0 1 3.4 0" stroke-linecap="round"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.7 5.6 3.7 9s-1.2 6.4-3.7 9c-2.5-2.6-3.7-5.6-3.7-9S9.5 5.6 12 3z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.3-4.3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M10 7V4.5h4V7M6.5 7l1 13h9l1-13"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.2v.1" stroke-linecap="round"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></symbol>
+ </defs>
+</svg>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const num=v=>(typeof v==="number"&&Number.isFinite(v))?v:(v!==null&&v!==""&&Number.isFinite(+v)?+v:null); // numbers only
+const pick=(o,k,d)=>Object.prototype.hasOwnProperty.call(o,k)?o[k]:d;   // no prototype keys (__proto__ etc.)
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let S=null, HS=[], SESSION=null, timer=null, editIdx=-1, lastScan=[];
+
+/* ---------------- api ---------------- */
+async function api(path,body){
+  const o={credentials:"same-origin",headers:{}};
+  if(body!==undefined){o.method="POST";o.headers["Content-Type"]="application/json";o.body=JSON.stringify(body)}
+  const r=await fetch(path,o);
+  let d=null;try{d=await r.json()}catch(e){}
+  if(r.status===401&&d&&d.code==="login_required"){showLogin();throw new Error("Please sign in")}
+  if(!r.ok)throw new Error((d&&d.error)||("HTTP "+r.status));
+  return d;
+}
+function toast(msg,err){const t=document.createElement("div");t.className="toast"+(err?" err":"");t.textContent=msg;$("toasts").appendChild(t);setTimeout(()=>t.remove(),err?6000:3000)}
+const fail=e=>toast(e.message||String(e),true);
+
+/* ---------------- session / screens ---------------- */
+function view(v){for(const id of ["authView","blockedView","appView"])$(id).classList.toggle("hidden",id!==v)}
+async function boot(){
+  try{SESSION=await api("/api/session")}catch(e){fail(e);return}
+  if(!SESSION.password_set&&!SESSION.local){view("blockedView");return}
+  if(SESSION.password_set&&!SESSION.authenticated){showLogin();return}
+  view("appView");
+  $("openBanner").classList.toggle("hidden",SESSION.password_set);
+  $("curPwRow").classList.toggle("hidden",!SESSION.password_set);
+  $("pwBtn").textContent=SESSION.password_set?"Change Password":"Set Password";
+  $("logoutBtn").classList.toggle("hidden",!SESSION.password_set);
+  if(!SESSION.password_set&&!sessionStorage.getItem("uhgSkip"))showSetup();
+  route();await refresh();loadHs();loadSettings();
+  clearInterval(timer);timer=setInterval(refresh,3000);
+}
+function showLogin(){clearInterval(timer);view("authView");$("loginHost").textContent=location.host;setTimeout(()=>$("loginPw").focus(),50)}
+$("loginForm").onsubmit=async e=>{e.preventDefault();$("loginErr").textContent="";
+  try{await api("/api/login",{password:$("loginPw").value});$("loginPw").value="";boot()}catch(x){$("loginErr").textContent=x.message}};
+$("logoutBtn").onclick=async()=>{await api("/api/logout",{}).catch(()=>{});showLogin()};
+function showSetup(){$("scrim").classList.remove("hidden");$("setupModal").classList.remove("hidden");setTimeout(()=>$("sPw").focus(),50)}
+function skipSetup(){sessionStorage.setItem("uhgSkip","1");closeAll()}
+async function setPassword(cur,pw,pw2,errEl){
+  errEl.textContent="";
+  if(pw.length<(SESSION.min_password_len||8)){errEl.textContent=`Use at least ${SESSION.min_password_len||8} characters.`;return false}
+  if(pw!==pw2){errEl.textContent="The passwords don't match.";return false}
+  try{
+    if(SESSION.password_set)await api("/api/password",{current:cur,new:pw});
+    else await api("/api/setup",{password:pw});
+    toast(SESSION.password_set?"Password changed":"Password set. This gateway is now protected.");return true;
+  }catch(x){errEl.textContent=x.message;return false}
+}
+$("setupForm").onsubmit=async e=>{e.preventDefault();if(await setPassword("",$("sPw").value,$("sPw2").value,$("setupErr"))){$("sPw").value=$("sPw2").value="";closeAll();boot()}};
+$("pwForm").onsubmit=async e=>{e.preventDefault();if(await setPassword($("curPw").value,$("newPw").value,$("newPw2").value,$("pwErr"))){
+  for(const i of ["curPw","newPw","newPw2"])$(i).value="";boot()}};
+
+/* ---------------- routing ---------------- */
+function route(){const p=(location.hash||"#dashboard").slice(1);
+  document.querySelectorAll("[data-page]").forEach(s=>s.classList.toggle("hidden",s.dataset.page!==p));
+  document.querySelectorAll("nav a").forEach(a=>a.classList.toggle("on",a.dataset.p===p));
+  if(p==="hotspots")loadHs();if(p==="settings")loadSettings()}
+window.addEventListener("hashchange",route);
+
+/* ---------------- formatting ---------------- */
+function ago(s){s=num(s);if(s===null)return"–";s=Math.max(0,Math.round(s));if(s<60)return s+"s";if(s<3600)return Math.floor(s/60)+"m "+(s%60)+"s";
+  if(s<86400)return Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m";return Math.floor(s/86400)+"d "+Math.floor(s%86400/3600)+"h"}
+function bytes(n){n=num(n)||0;const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1000&&i<4){n/=1000;i++}return[n.toFixed(i&&n<10?1:0),u[i]]}
+function bars(pct){pct=num(pct)||0;let h="";for(let i=0;i<4;i++)h+=`<i class="${pct>i*25?"f":""}" style="height:${5+i*3}px"></i>`;return`<span class="bars">${h}</span>`}
+function kv(id,o){$(id).innerHTML=Object.entries(o).filter(([k,v])=>v!==undefined).map(([k,v])=>`<div>${esc(k)}</div><div>${v===null||v===""?"–":v}</div>`).join("")}
+const STATES={
+  STANDBY:["Standby","Ready. The hotspot is only joined if UniFi fails over to this WAN.","ok"],
+  ACTIVATING:["Joining Hotspot","UniFi is sending traffic through this gateway; connecting to a hotspot.","warn"],
+  ACTIVE:["Active","Carrying UniFi's failover traffic over the hotspot.","pri"],
+  DRAINING:["Failing Back","UniFi is back on its primary WAN; leaving the hotspot shortly.","warn"],
+  FAILED:["Not Ready","","bad"],
+};
+const ADOPT={connected:["Connected","ok"],pending:["Pending Adoption","warn"],adopting:["Adopting","warn"],
+  starting:["Starting","plain"],unreachable:["Controller Unreachable","bad"]};
+
+/* ---------------- dashboard ---------------- */
+async function refresh(){
+  try{S=await api("/api/status")}catch(e){return}
+  const e=S.engine,st=pick(STATES,e.state,[String(e.state),"","plain"]);
+  $("heroCard").className="card s-"+e.state;
+  $("stTitle").textContent=st[0]+(e.forced?" (test)":"");
+  $("stDesc").textContent=e.state==="FAILED"?e.reason:st[1];
+  $("stSince").innerHTML=`for ${ago(S.now-e.since_wall)}<br><span class="mut">${esc(e.state==="FAILED"?"":e.reason)}</span>`;
+  const hp=$("hdrState");hp.className="pill "+st[2];hp.textContent=st[0];
+  $("testBtn").classList.toggle("hidden",e.forced);$("endTestBtn").classList.toggle("hidden",!e.forced);
+  $("crumb").textContent="· "+(S.host.hostname||"")+"  "+(S.host.lan_ip||"");
+  $("navFoot").textContent="v"+S.host.version;
+
+  const a=S.agent,ad=pick(ADOPT,a.status,[String(a.status||"Unknown"),"plain"]),h=S.hotspot,dbm=num(h.signal_dbm);
+  const unifiOk=a.status==="connected",tun=S.tunnel_up;
+  $("nUdm").className="node"+(unifiOk?" okn":"");$("nUdmS").textContent=unifiOk?"Adopted":ad[0];
+  $("lGre").className="link"+(e.state==="ACTIVE"?" on":(unifiOk&&tun?" ok":""));
+  $("nMeS").textContent=S.host.lan_ip||"";
+  $("lWifi").className="link"+(h.connected?" on":"");
+  $("nHs").className="node"+(h.connected?" on":"");$("nHsS").textContent=h.connected?(h.ssid||""):(S.hotspots_configured?"Standby":"Not configured");
+  $("lNet").className="link"+(h.connected?" on":"");$("nNet").className="node"+(h.connected?" on":"");
+
+  $("tFail").textContent=e.activations??0;
+  const b=bytes(S.counters.fwd_bytes);$("tData").innerHTML=`${b[0]}<small>${b[1]}</small>`;
+  $("tSig").innerHTML=h.connected&&dbm!==null?`${dbm}<small>dBm</small>`:"–";
+  $("tInf").innerHTML=a.last_inform?`${ago(S.now-a.last_inform)}<small>ago</small>`:"Never";
+
+  kv("kvUnifi",{"Adoption":`<span class="pill ${ad[1]}">${esc(ad[0])}</span>`,
+    "Controller":esc(a.controller_url),"Appears as":esc(a.model),
+    "Tunnel":`<span class="mono">${esc(S.tunnel)}</span>`,
+    "Note":a.last_error?`<span style="color:var(--warn)">${esc(a.last_error)}</span>`:undefined});
+  kv("kvLink",{"Status":h.connected?`<span class="pill pri">Connected</span>`:`<span class="pill">Not connected</span>`,
+    "Network":esc(h.ssid),"Signal":dbm!==null?`${bars(Math.max(0,Math.min(100,2*(dbm+100))))} ${dbm} dBm`:null,
+    "Address":h.ip?`<span class="mono">${esc(h.ip)}</span>`:null,"Gateway":h.gateway?`<span class="mono">${esc(h.gateway)}</span>`:null,
+    "Warning":h.foreign_connection?`<span style="color:var(--warn)">${esc(S.host.wifi_iface)} is in use by ${esc(h.foreign_connection)}</span>`:undefined});
+
+  // activity
+  const ev=e.events.slice().reverse();$("evEmpty").classList.toggle("hidden",ev.length>0);
+  $("evBody").innerHTML=ev.map(x=>{const f=pick(STATES,x.from,[String(x.from),"","plain"]),t=pick(STATES,x.to,[String(x.to),"","plain"]);
+    return`<tr><td class="mut" style="white-space:nowrap">${esc(new Date(x.t*1000).toLocaleString())}</td>
+    <td style="white-space:nowrap"><span class="pill plain">${esc(f[0])}</span> → <span class="pill ${t[2]}">${esc(t[0])}</span></td><td>${esc(x.reason)}</td></tr>`}).join("");
+  // device
+  kv("kvDev",{"Hostname":esc(S.host.hostname),"LAN":`<span class="mono">${esc(S.host.lan_iface)} · ${esc(S.host.lan_ip)}</span>`,
+    "Hotspot Wi-Fi":`<span class="mono">${esc(S.host.wifi_iface)}</span>`,"Appears in UniFi as":esc(a.model),
+    "Device MAC":`<span class="mono">${esc(a.mac)}</span>`,"Software":"uhg "+esc(S.host.version),
+    "Service Uptime":ago(S.host.service_uptime),"System Uptime":ago(S.host.uptime),
+    "Learned UniFi Probe Networks":esc((e.learned_probe_prefixes||[]).join(", "))});
+  renderHs();
+}
+async function startTest(){try{await api("/api/test",{seconds:600});toast("Test started: joining a hotspot for 10 minutes");refresh()}catch(e){fail(e)}}
+async function endTest(){try{await api("/api/test/cancel",{});toast("Test ended. The hotspot is released after the disconnect delay.");refresh()}catch(e){fail(e)}}
+
+/* ---------------- hotspots ---------------- */
+async function loadHs(){try{HS=await api("/api/hotspots");renderHs()}catch(e){}}
+function renderHs(){
+  if(!$("hsBody"))return;
+  $("hsEmpty").classList.toggle("hidden",HS.length>0);$("hsTable").classList.toggle("hidden",HS.length===0);
+  const cur=S&&S.hotspot&&S.hotspot.connected?S.hotspot.ssid:null;
+  const order=HS.map((h,i)=>[h,i]).sort((a,b)=>b[0].priority-a[0].priority);
+  $("hsBody").innerHTML=order.map(([h,i])=>`<tr>
+    <td><div style="display:flex;align-items:center;gap:10px"><svg width="18" height="18" style="color:var(--tx3)"><use href="#i-wifi"/></svg><b style="font-weight:500">${esc(h.ssid)}</b></div></td>
+    <td class="mut hide-m">${h.has_psk?"WPA2/WPA3":"Open"}</td><td class="hide-m">${esc(h.priority)}</td>
+    <td>${cur===h.ssid?'<span class="pill pri">Connected</span>':(h.enabled?'<span class="pill ok">Standby</span>':'<span class="pill">Disabled</span>')}</td>
+    <td><label class="switch"><input type="checkbox" ${h.enabled?"checked":""} data-toggle="${i}"><i></i></label></td>
+    <td style="white-space:nowrap"><button class="btn ghost ibtn" title="Edit" data-act="openHs" data-i="${i}"><svg width="16" height="16"><use href="#i-edit"/></svg></button><button class="btn ghost ibtn" title="Remove" data-act="delHs" data-i="${i}"><svg width="16" height="16"><use href="#i-trash"/></svg></button></td></tr>`).join("");
+}
+async function pushHs(list,msg){
+  await api("/api/hotspots",list.map(h=>({ssid:h.ssid,psk:h.psk===undefined?null:h.psk,priority:h.priority,enabled:h.enabled})));
+  if(msg)toast(msg);await loadHs();
+}
+async function toggleHs(i,on){const l=HS.map(h=>({...h}));l[i].enabled=on;try{await pushHs(l,`${l[i].ssid} ${on?"enabled":"disabled"}`)}catch(e){fail(e);loadHs()}}
+function openHs(i=-1,prefill){
+  editIdx=i;const h=i>=0?HS[i]:{ssid:prefill||"",priority:HS.length?Math.max(...HS.map(x=>x.priority))-1:10,enabled:true,has_psk:false};
+  $("hsTitle").textContent=i>=0?"Edit Hotspot":"Add Hotspot";$("fSsid").value=h.ssid;$("fPsk").value="";$("fPrio").value=h.priority;$("fOn").checked=h.enabled;
+  $("fPsk").placeholder=h.has_psk?"Unchanged":"";$("fPskHelp").textContent=h.has_psk?"Leave empty to keep the stored password.":"8–63 characters. Leave empty for an open network.";
+  $("hsDel").classList.toggle("hidden",i<0);$("hsErr").textContent="";
+  $("ssidList").innerHTML=lastScan.map(n=>`<option value="${esc(n.ssid)}">`).join("");
+  closeAll();$("scrim").classList.remove("hidden");$("hsDrawer").classList.remove("hidden");setTimeout(()=>$(prefill?"fPsk":"fSsid").focus(),50);
+}
+$("hsForm").onsubmit=e=>{e.preventDefault();saveHsForm()};
+async function saveHsForm(){
+  const ssid=$("fSsid").value.trim(),psk=$("fPsk").value,prio=parseInt($("fPrio").value||"10",10);
+  if(!ssid){$("hsErr").textContent="Enter the network name.";return}
+  if(psk&&(psk.length<8||psk.length>63)){$("hsErr").textContent="Wi-Fi passwords are 8–63 characters.";return}
+  const l=HS.map(h=>({...h}));
+  if(l.some((h,j)=>h.ssid===ssid&&j!==editIdx)){$("hsErr").textContent="This network is already in the list.";return}
+  const item={ssid,priority:prio,enabled:$("fOn").checked,psk:psk||(editIdx>=0&&HS[editIdx].has_psk&&HS[editIdx].ssid===ssid?undefined:"")};
+  if(editIdx>=0)l[editIdx]=item;else l.push(item);
+  try{await pushHs(l,editIdx>=0?"Hotspot updated":"Hotspot added");closeAll()}catch(e){$("hsErr").textContent=e.message}
+}
+async function delHs(i=editIdx){const h=HS[i];if(!h||!confirm(`Remove ${h.ssid}?`))return;
+  try{await pushHs(HS.filter((_,j)=>j!==i),"Hotspot removed");closeAll()}catch(e){fail(e)}}
+function openScan(){closeAll();$("scrim").classList.remove("hidden");$("scanDrawer").classList.remove("hidden");doScan()}
+async function doScan(){
+  $("scanBody").innerHTML='<div class="empty">Scanning… this takes a few seconds.</div>';
+  try{lastScan=await api("/api/scan",{})}catch(e){$("scanBody").innerHTML=`<div class="empty">${esc(e.message)}</div>`;return}
+  lastScan.sort((a,b)=>(b.signal||0)-(a.signal||0));
+  const known=new Set(HS.map(h=>h.ssid));
+  $("scanBody").innerHTML=lastScan.length?lastScan.map((n,k)=>`<div class="net">${bars(n.signal||0)}
+    <div class="grow"><div style="font-weight:500">${esc(n.ssid)}</div><div class="small mut">${esc(n.security||"Open")}${n.freq?" · "+esc(n.freq):""} · ${esc(n.signal)}%</div></div>
+    ${known.has(n.ssid)?'<span class="pill plain">Added</span>':`<button class="btn sec" data-act="openHs" data-k="${k}">Add</button>`}</div>`).join("")
+    :'<div class="empty">No networks found. On an iPhone or iPad, open Settings → Personal Hotspot and keep that screen open, then rescan.</div>';
+}
+function closeAll(){for(const id of ["scrim","hsDrawer","scanDrawer","setupModal"])$(id).classList.add("hidden")}
+$("scrim").onclick=()=>{if($("setupModal").classList.contains("hidden"))closeAll()};
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("setupModal").classList.contains("hidden"))closeAll()});
+
+/* ---------------- settings ---------------- */
+async function loadSettings(){try{const d=await api("/api/settings");if(document.activeElement!==$("idle"))$("idle").value=d.idle_timeout_s;$("drainS").textContent=d.drain_s}catch(e){}}
+$("setForm").onsubmit=async e=>{e.preventDefault();try{const d=await api("/api/settings",{idle_timeout_s:parseInt($("idle").value,10)});
+  toast(`Disconnect delay set to ${d.idle_timeout_s} seconds`)}catch(x){fail(x)}};
+
+/* ---------------- event wiring (no inline handlers: the CSP only allows this nonce'd script) ---------------- */
+const ACTIONS={showSetup,endTest,startTest,openScan,closeAll,saveHsForm,doScan,skipSetup,
+  openHs:el=>openHs(el.dataset.i!==undefined?+el.dataset.i:-1,el.dataset.k!==undefined?(lastScan[+el.dataset.k]||{}).ssid:undefined),
+  delHs:el=>delHs(el.dataset.i!==undefined?+el.dataset.i:editIdx)};
+document.addEventListener("click",e=>{const el=e.target.closest("[data-act]");if(!el)return;
+  const f=ACTIONS[el.dataset.act];if(f){e.preventDefault();f(el)}});
+document.addEventListener("change",e=>{const el=e.target.closest("[data-toggle]");if(el)toggleHs(+el.dataset.toggle,el.checked)});
+
+boot();
+</script>
+</body>
+</html>

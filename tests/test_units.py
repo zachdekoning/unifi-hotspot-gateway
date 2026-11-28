@@ -1,0 +1,380 @@
+import json
+import struct
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from uhg import inform, dnsprobe  # noqa: E402
+from uhg.config import parse_kv  # noqa: E402
+from uhg.payload import pseudo_iccid, rssi_percent  # noqa: E402
+
+KEY = "174026603942e50e7b092b4682726273"
+
+
+class InformCodec(unittest.TestCase):
+    def test_roundtrip_gcm(self):
+        pkt = inform.encode(b'{"a":1}', "74:ac:b9:aa:bb:01", KEY, gcm=True)
+        self.assertEqual(pkt[:4], b"TNBU")
+        _, mac, flags, _, dver, length = inform.parse_header(pkt)
+        self.assertEqual(flags, inform.FLAG_ENCRYPTED | inform.FLAG_GCM | inform.FLAG_ZLIB)
+        self.assertEqual(dver, 1)
+        self.assertEqual(length, len(pkt) - 40)
+        self.assertEqual(inform.decode(pkt, KEY).payload, b'{"a":1}')
+
+    def test_roundtrip_cbc(self):
+        pkt = inform.encode(b"x" * 100, "74:ac:b9:aa:bb:01", KEY, gcm=False, compress=False)
+        self.assertEqual(inform.decode(pkt, KEY).payload, b"x" * 100)
+
+    def test_gcm_header_is_authenticated(self):
+        pkt = bytearray(inform.encode(b"{}", "74:ac:b9:aa:bb:01", KEY))
+        pkt[9] ^= 1  # flip a MAC bit
+        with self.assertRaises(inform.InformError):
+            inform.decode(bytes(pkt), KEY)
+
+    def test_wrong_key(self):
+        pkt = inform.encode(b"{}", "74:ac:b9:aa:bb:01", KEY)
+        with self.assertRaises(inform.InformError):
+            inform.decode(pkt, inform.DEFAULT_AUTHKEY)
+
+    def test_controller_style_response(self):
+        # Controller responses: flags=9 (encrypted+gcm), uncompressed.
+        mac = inform.mac_bytes("74:ac:b9:aa:bb:01")
+        iv = bytes(range(16))
+        body = json.dumps({"_type": "noop", "interval": 10}).encode()
+        hdr = inform._header(mac, 9, iv, len(body) + 16)
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        pkt = hdr + AESGCM(bytes.fromhex(KEY)).encrypt(iv, body, hdr)
+        self.assertEqual(json.loads(inform.decode(pkt, KEY).payload)["_type"], "noop")
+
+
+def dns_query(name: str, qtype: int = 1) -> bytes:
+    q = b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0"
+    return struct.pack(">HHHHHH", 0x1234, 0x0100, 1, 0, 0, 0) + q + struct.pack(">HH", qtype, 1)
+
+
+class DNS(unittest.TestCase):
+    def setUp(self):
+        self.d = dnsprobe.ProbeDNS("127.0.0.1", 0, ["ui.com"], "203.0.113.10")
+
+    def test_probe_domain_answered(self):
+        r = self.d.handle(dns_query("ui.com"))
+        qid, flags, qd, an, _, _ = struct.unpack_from(">HHHHHH", r)
+        self.assertEqual((qid, flags & 0xF, an), (0x1234, 0, 1))
+        self.assertTrue(r.endswith(bytes([203, 0, 113, 10])))
+        self.assertEqual(self.d.probe_hits, 1)
+
+    def test_subdomain_is_probe(self):
+        self.d.handle(dns_query("ping.ui.com"))
+        self.assertEqual(self.d.probe_hits, 1)
+
+    def test_other_domain_servfail_counts(self):
+        r = self.d.handle(dns_query("netflix.com"))
+        self.assertEqual(struct.unpack_from(">H", r, 2)[0] & 0xF, 2)
+        self.assertEqual(self.d.other_hits, 1)
+        self.assertEqual(self.d.last_other, "netflix.com")
+
+    def test_aaaa_nodata(self):
+        r = self.d.handle(dns_query("ui.com", 28))
+        self.assertEqual(struct.unpack_from(">HHHHHH", r)[3], 0)
+
+
+IPHONE_DHCP = """DHCP4.OPTION[4]:domain_name_servers = 172.20.10.1
+DHCP4.OPTION[10]:requested_domain_name_servers = 1
+DHCP4.OPTION[20]:requested_routers = 1
+DHCP4.OPTION[25]:routers = 172.20.10.1
+"""
+
+
+class Misc(unittest.TestCase):
+    def test_iw_unescape(self):
+        from uhg.hotspot import iw_unescape
+        self.assertEqual(iw_unescape("Alex\\xe2\\x80\\x99s iPhone"), "Alex\u2019s iPhone")
+        self.assertEqual(iw_unescape("Plain SSID"), "Plain SSID")
+
+    def test_dhcp_option_anchored(self):
+        from uhg.hotspot import dhcp_option
+        self.assertEqual(dhcp_option(IPHONE_DHCP, "routers"), "172.20.10.1")
+        self.assertEqual(dhcp_option(IPHONE_DHCP, "domain_name_servers"), "172.20.10.1")
+        self.assertEqual(dhcp_option(IPHONE_DHCP, "missing"), "")
+
+    def test_payload_reports_host_netmask(self):
+        # Avoids UniFi's SSH adoption path for devices on the controller's own subnet.
+        from uhg.config import Config
+        from uhg.payload import PayloadBuilder
+
+        class E:
+            def status(self):
+                return {"state": "STANDBY"}
+
+        class H:
+            def status(self):
+                return {"connected": False}
+
+            def list(self):
+                return []
+
+            def configured(self):
+                return False
+
+        p = PayloadBuilder(Config(device_mac="74:ac:b9:00:00:01", lan_iface="lo", wifi_iface="lo"), E(), H())()
+        self.assertEqual(p["netmask"], "255.255.255.255")
+        self.assertEqual(p["mbb"]["radio"]["mcc_cc2"], "US")
+
+    def test_parse_kv(self):
+        kv = parse_kv("# c\nmbb.mode=failover\nmbb.gre.tunnel.ip=100.127.125.128\nbad\n")
+        self.assertEqual(kv, {"mbb.mode": "failover", "mbb.gre.tunnel.ip": "100.127.125.128"})
+
+    def test_iccid(self):
+        i = pseudo_iccid("iPhone")
+        self.assertEqual((len(i), i[:2]), (19, "89"))
+        self.assertEqual(i, pseudo_iccid("iPhone"))
+
+    def test_rssi(self):
+        self.assertEqual((rssi_percent(-50), rssi_percent(-100), rssi_percent(-20)), (100, 0, 100))
+
+
+class Auth(unittest.TestCase):
+    def test_hash_roundtrip(self):
+        from uhg import auth
+        h = auth.hash_password("correct horse", iterations=1000)
+        self.assertTrue(h.startswith("pbkdf2_sha256$1000$"))
+        self.assertTrue(auth.verify_password("correct horse", h))
+        self.assertFalse(auth.verify_password("wrong", h))
+        self.assertFalse(auth.verify_password("x", "garbage"))
+
+    def test_local_client(self):
+        from uhg.auth import is_local_client as L
+        for a in ("127.0.0.1", "192.168.1.20", "10.1.2.3", "172.16.0.9", "fe80::1", "fd00::5", "::1",
+                  "::ffff:192.168.1.5"):
+            self.assertTrue(L(a), a)
+        for a in ("8.8.8.8", "100.127.125.129", "100.64.0.1", "2001:4860::1", "bogus"):
+            self.assertFalse(L(a), a)
+        self.assertFalse(L("172.20.10.5", ["172.20.10.2/255.255.255.240"]))   # the hotspot's own subnet
+
+    def test_host_allowed(self):
+        from uhg.auth import host_allowed as A
+        for h in ("192.168.1.50:8088", "[fe80::1]:8088", "uhg:8088", "uhg.local", "gw.home.arpa:8088", ""):
+            self.assertTrue(A(h), h)
+        for h in ("evil.example:8088", "attacker.com"):
+            self.assertFalse(A(h), h)
+        self.assertTrue(A("gw.example.net", ["gw.example.net"]))
+
+    def test_login_throttle(self):
+        from uhg.auth import Sessions
+        t = [0.0]
+        s = Sessions(clock=lambda: t[0])
+        for _ in range(4):
+            s.failed("c")
+        self.assertEqual(s.locked("c"), 0)
+        s.failed("c")
+        self.assertGreater(s.locked("c"), 0)
+        t[0] += 61
+        self.assertEqual(s.locked("c"), 0)
+
+    def test_config_v2_password_migrated_to_hash(self):
+        import tempfile
+        from uhg import auth
+        from uhg.config import Config
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "c.json"
+            p.write_text(json.dumps({"config_version": 2, "web_password": "oldsecret1", "idle_timeout_s": 90}))
+            c = Config.load(p)
+            self.assertTrue(c.needs_save)
+            self.assertEqual((c.web_password, c.config_version, c.idle_timeout_s), ("", 3, 90))
+            self.assertTrue(auth.verify_password("oldsecret1", c.web_password_hash))
+            self.assertTrue(c.password_set)
+            self.assertFalse(Config().password_set)
+
+
+class ExternalValues(unittest.TestCase):
+    """Controller- and DHCP-supplied values end up in shlex-split `ip` commands."""
+
+    def test_ipv4_or_none(self):
+        from uhg.datapath import ipv4_or_none
+        self.assertEqual(ipv4_or_none("172.20.10.1"), "172.20.10.1")
+        for bad in ("172.20.10.1 dev eth0", "1.2.3.4; reboot", "", None, "::1", "1.2.3.4/24", "$(id)"):
+            self.assertIsNone(ipv4_or_none(bad), bad)
+
+    def test_set_uplink_rejects_injected_gateway(self):
+        from uhg.config import Config
+        from uhg.datapath import Datapath, Runner
+        dp = Datapath(Config(), runner=Runner(dry=True)) if "runner" in Datapath.__init__.__code__.co_varnames \
+            else Datapath(Config(), gre_kind="existing")
+        dp.run = Runner(dry=True)
+        dp.set_uplink("172.20.10.2", "172.20.10.1 table main")
+        self.assertFalse(any("default via" in c for c in dp.run.history), dp.run.history)
+        dp.set_tunnel_params("100.127.125.128 dev eth0", "255.255.255.254; x")
+        self.assertEqual((dp.gre_ip, dp.gre_mask), (Config().gre_local_ip, Config().gre_netmask))
+
+    def test_dns_upstream_filtered(self):
+        d = dnsprobe.ProbeDNS("127.0.0.1", 0, ["ui.com"], "203.0.113.10")
+        d.set_upstream(["172.20.10.1", "evil host", "", "::1"], "172.20.10.2")
+        self.assertEqual(d.upstream, ["172.20.10.1"])
+
+
+class WebFlow(unittest.TestCase):
+    """First-run setup, login, cookie/Basic auth and CSRF checks against the real handler."""
+
+    def setUp(self):
+        import time as _t
+        from uhg.config import Config
+        from uhg.web import WebUI
+
+        class Agent:
+            status, controller_url, last_inform, last_error, mac = "connected", "x", _t.time(), "", "00:00:00:00:00:01"
+
+        class Eng:
+            def status(self):
+                return {"state": "STANDBY", "since": _t.monotonic(), "reason": "", "events": [],
+                        "activations": 0, "forced": False}
+
+            def cancel_force(self):
+                pass
+
+            def force_active(self, seconds):
+                self.forced = seconds
+
+        class Hs:
+            def status(self):
+                return {"connected": False}
+
+            def list(self):
+                return []
+
+        class Dp:
+            gre_ip = peer_ip = remote_ip = ""
+
+            def counters(self):
+                return {"fwd_bytes": 0}
+
+        self.cfg = Config(lan_iface="lo", wifi_iface="lo", web_listen="127.0.0.1", web_port=0)
+        self.cfg.save = lambda *a, **k: None
+        self.ui = WebUI(self.cfg, Agent(), Eng(), Hs(), Dp(), lambda: None)
+        self.ui.start()
+        self.base = "http://127.0.0.1:%d" % self.ui.httpd.server_address[1]
+
+    def tearDown(self):
+        self.ui.httpd.shutdown()
+        self.ui.httpd.server_close()
+
+    def req(self, path, body=None, headers=None, ctype="application/json"):
+        import urllib.error
+        import urllib.request
+        h = dict(headers or {})
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            h["Content-Type"] = ctype
+        r = urllib.request.Request(self.base + path, data=data, headers=h)
+        try:
+            with urllib.request.urlopen(r, timeout=5) as resp:
+                return resp.status, json.loads(resp.read() or b"null"), resp.headers
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"null"), e.headers
+
+    def test_flow(self):
+        import base64 as b64
+        st, d, _ = self.req("/api/session")
+        self.assertEqual((st, d["password_set"], d["authenticated"], d["local"]), (200, False, True, True))
+        self.assertEqual(self.req("/api/hotspots")[0], 200)                      # open before setup
+        self.assertEqual(self.req("/api/setup", {"password": "short"})[0], 400)
+        st, _, h = self.req("/api/setup", {"password": "goodpassword"})
+        self.assertEqual(st, 200)
+        cookie = h["Set-Cookie"].split(";")[0]
+        self.assertIn("HttpOnly", h["Set-Cookie"])
+        self.assertEqual(self.req("/api/setup", {"password": "another123"})[0], 409)
+        self.assertEqual(self.req("/api/hotspots")[0], 401)                      # now protected
+        self.assertEqual(self.req("/api/hotspots", headers={"Cookie": cookie})[0], 200)
+        basic = {"Authorization": "Basic " + b64.b64encode(b"admin:goodpassword").decode()}
+        self.assertEqual(self.req("/api/hotspots", headers=basic)[0], 200)
+        self.assertEqual(self.req("/api/status")[0], 200)                        # loopback read
+        self.assertEqual(self.req("/api/login", {"password": "nope"})[0], 401)
+        st, _, h = self.req("/api/login", {"password": "goodpassword"})
+        self.assertEqual(st, 200)
+        # CSRF: cookie-authenticated non-JSON POST refused
+        self.assertEqual(self.req("/api/test/cancel", {}, {"Cookie": cookie}, ctype="text/plain")[0], 415)
+        self.assertEqual(self.req("/api/test/cancel", {}, basic, ctype="application/x-www-form-urlencoded")[0], 200)
+        # DNS rebinding: foreign host names refused
+        self.assertEqual(self.req("/api/hotspots", headers={"Cookie": cookie, "Host": "evil.example"})[0], 403)
+        # password change logs out old sessions
+        self.assertEqual(self.req("/api/password", {"current": "bad", "new": "newpassword"}, {"Cookie": cookie})[0], 403)
+        st, _, h = self.req("/api/password", {"current": "goodpassword", "new": "newpassword"}, {"Cookie": cookie})
+        self.assertEqual(st, 200)
+        self.assertEqual(self.req("/api/hotspots", headers={"Cookie": cookie})[0], 401)
+        self.assertEqual(self.req("/api/hotspots", headers={"Cookie": h["Set-Cookie"].split(";")[0]})[0], 200)
+        self.assertFalse(self.cfg.web_password)
+        self.assertTrue(self.cfg.web_password_hash.startswith("pbkdf2_sha256$"))
+
+    def test_bad_input_is_400_not_crash(self):
+        cases = [
+            ("/api/hotspots", [{"ssid": "a", "enabled": "false"}]),          # string is not a bool
+            ("/api/hotspots", [{"ssid": "a", "priority": "1e9"}]),
+            ("/api/hotspots", [{"ssid": "a", "priority": True}]),
+            ("/api/hotspots", [{"ssid": "a\nFAKE LOG LINE"}]),                # control chars
+            ("/api/hotspots", [{"ssid": "x" * 33}]),
+            ("/api/hotspots", [{"ssid": "a", "psk": "pässwörd1"}]),          # non-ASCII passphrase
+            ("/api/hotspots", [{"ssid": "a", "psk": 12345678}]),
+            ("/api/hotspots", [{"ssid": ["list"]}]),
+            ("/api/hotspots", [{"ssid": "a"}] * 33),
+            ("/api/hotspots", {"ssid": "a"}),
+            ("/api/settings", {"idle_timeout_s": 10 ** 400}),
+            ("/api/settings", {"idle_timeout_s": 29}),
+            ("/api/settings", ["x"]),
+            ("/api/setup", {"password": ["x"]}),
+            ("/api/setup", {"password": "x" * 300}),
+        ]
+        for path, body in cases:
+            self.assertEqual(self.req(path, body)[0], 400, (path, body))
+        # JSON "Infinity"/"NaN" decode to floats in Python: must be refused, not crash
+        for raw in (b'{"seconds": Infinity}', b'{"seconds": NaN}', b'{"seconds": 1.5}'):
+            import urllib.error
+            import urllib.request
+            r = urllib.request.Request(self.base + "/api/test", data=raw, headers={"Content-Type": "application/json"})
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(r, timeout=5)
+            self.assertEqual(e.exception.code, 400, raw)
+        # valid edge cases are accepted
+        ok = [{"ssid": "<img src=x onerror=alert(1)>", "psk": "a" * 64, "priority": 1000, "enabled": False},
+              {"ssid": "Alex’s iPhone", "psk": "pass word ~!", "priority": "5"}]
+        self.assertEqual(self.req("/api/hotspots", ok)[0], 200)
+        self.assertEqual(self.cfg.hotspots[0]["ssid"], "<img src=x onerror=alert(1)>")
+
+    def test_negative_content_length_does_not_hang(self):
+        import socket
+        port = self.ui.httpd.server_address[1]
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as s:
+            s.sendall(b"POST /api/settings HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n"
+                      b"Content-Length: -1\r\n\r\n")
+            self.assertIn(b" 400 ", s.recv(200))
+
+    def test_basic_auth_is_throttled(self):
+        import base64 as b64
+        self.assertEqual(self.req("/api/setup", {"password": "goodpassword"})[0], 200)
+        bad = {"Authorization": "Basic " + b64.b64encode(b"admin:guess").decode()}
+        codes = [self.req("/api/hotspots", headers=bad)[0] for _ in range(6)]
+        self.assertEqual(codes[:5], [401] * 5)
+        self.assertEqual(codes[5], 429)
+        good = {"Authorization": "Basic " + b64.b64encode(b"admin:goodpassword").decode()}
+        self.assertEqual(self.req("/api/hotspots", headers=good)[0], 429)   # locked even with the right one
+        self.assertEqual(self.req("/api/login", {"password": "goodpassword"})[0], 429)
+
+    def test_page_has_strict_csp(self):
+        import re
+        import urllib.request
+        with urllib.request.urlopen(self.base + "/", timeout=5) as r:
+            page, csp = r.read().decode(), r.headers["Content-Security-Policy"]
+        nonce = re.search(r"script-src 'nonce-([^']+)'", csp).group(1)
+        self.assertNotIn("unsafe-inline", csp.split("script-src")[1].split(";")[0])
+        self.assertEqual(re.findall(r"<script\b[^>]*>", page), [f'<script nonce="{nonce}">'])
+        self.assertIsNone(re.search(r"\son[a-z]+\s*=", page), "inline event handler in ui.html")
+
+    def test_page_served(self):
+        import urllib.request
+        with urllib.request.urlopen(self.base + "/", timeout=5) as r:
+            self.assertIn(b"Hotspot Gateway", r.read())
+            self.assertIn("frame-ancestors 'none'", r.headers["Content-Security-Policy"])
+
+
+if __name__ == "__main__":
+    unittest.main()
