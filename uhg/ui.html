@@ -457,6 +457,13 @@ async function refresh(){
   $("tSig").innerHTML=h.connected&&dbm!==null?`${dbm}<small>dBm</small>`:"–";
   $("tInf").innerHTML=a.last_inform?`${ago(S.now-a.last_inform)}<small>ago</small>`:"Never";
 
+  function fwText(f){if(!f)return null;
+    const src={controller:"requested by UniFi",catalog:"newest in Ubiquiti's catalog",default:"built-in default"}[f.source]||f.source;
+    let t=`<span class="mono">${esc(f.version)}</span> <span class="mut">· ${esc(src)}</span>`;
+    if(!f.auto)t+=` <span class="mut">· automatic updates off</span>`;
+    else if(f.checked_at)t+=` <span class="mut">· checked ${ago(S.now-f.checked_at)} ago</span>`;
+    if(f.error)t+=`<br><span style="color:var(--warn)">${esc(f.error)}</span>`;
+    return t}
   kv("kvUnifi",{"Adoption":`<span class="pill ${ad[1]}">${esc(ad[0])}</span>`,
     "Controller":esc(a.controller_url),"Appears as":esc(a.model),
     "Tunnel":`<span class="mono">${esc(S.tunnel)}</span>`,
@@ -475,6 +482,7 @@ async function refresh(){
   kv("kvDev",{"Hostname":esc(S.host.hostname),"LAN":`<span class="mono">${esc(S.host.lan_iface)} · ${esc(S.host.lan_ip)}</span>`,
     "Hotspot Wi-Fi":`<span class="mono">${esc(S.host.wifi_iface)}</span>`,"Appears in UniFi as":esc(a.model),
     "Device MAC":`<span class="mono">${esc(a.mac)}</span>`,"Software":"uhg "+esc(S.host.version),
+    "Reported Firmware":fwText(S.firmware),
     "Service Uptime":ago(S.host.service_uptime),"System Uptime":ago(S.host.uptime),
     "Learned UniFi Probe Networks":esc((e.learned_probe_prefixes||[]).join(", "))});
   renderHs();

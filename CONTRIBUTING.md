@@ -39,6 +39,7 @@ Then open `http://127.0.0.1:18080/`. Use `STANDBY` instead of `ACTIVE` for the o
 | `sudo bash tests/netns_e2e.sh` | Linux root, `nft`, `ip`, `conntrack`, `curl`, `dig`, `ping` | the real datapath and state machine in namespaces: health checks, failover, failback, web API (22 checks) |
 | `tests/ui_xss/run.sh` | node + Playwright with Chromium | no XSS with hostile values in every field |
 | `UHG_PASS=… python3 tests/it_controller_adoption.py` | a **test** UniFi Network controller | real adoption, config push, the tunnel WAN, Forget |
+| `UHG_PASS=… python3 tests/it_firmware_update.py` | a **test** controller, plus internet access | the "Update available" notice clears via the catalog check and via *Update* |
 
 Never point the controller test at a production controller: it adopts and forgets a fake
 device. Run a separate UniFi Network instance (for example the official Debian package or

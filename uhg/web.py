@@ -99,8 +99,9 @@ OPEN_PATHS = {("GET", "/api/session"), ("POST", "/api/login"), ("POST", "/api/se
 
 
 class WebUI:
-    def __init__(self, cfg, agent, engine, hotspots, datapath, on_hotspots_changed):
+    def __init__(self, cfg, agent, engine, hotspots, datapath, on_hotspots_changed, firmware=None):
         self.cfg, self.agent, self.engine, self.hs, self.dp = cfg, agent, engine, hotspots, datapath
+        self.firmware = firmware
         self.on_hotspots_changed = on_hotspots_changed
         self.sessions = auth.Sessions()
         self._basic_ok: set[bytes] = set()   # digests of Basic passwords already verified
@@ -144,13 +145,16 @@ class WebUI:
         eng = self.engine.status()
         eng["since_wall"] = now_w - (now_m - eng["since"])
         lan = sysinfo.iface_ipv4(self.cfg.lan_iface) or ("", "")
+        fw = (self.firmware.status() if self.firmware else
+              {"version": self.cfg.firmware_version, "source": "default", "auto": True, "checked_at": 0})
         return {
             "now": now_w,
             "engine": eng,
             "agent": {"status": self.agent.status, "controller_url": self.agent.controller_url,
                       "last_inform": self.agent.last_inform, "last_error": self.agent.last_error,
-                      "model": f"{self.cfg.model_display} ({self.cfg.model}) fw {self.cfg.firmware_version}",
+                      "model": f"{self.cfg.model_display} ({self.cfg.model}) fw {fw['version']}",
                       "mac": self.agent.mac},
+            "firmware": fw,
             "tunnel": f"{self.cfg.gre_iface} {self.dp.gre_ip} ⇄ {self.dp.peer_ip} (remote {self.dp.remote_ip})",
             "tunnel_up": bool(self.dp.remote_ip),
             "hotspot": self.hs.status(),
