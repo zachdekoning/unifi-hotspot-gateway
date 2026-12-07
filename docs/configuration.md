@@ -30,6 +30,7 @@ Keys you leave out take their default values. Unknown keys are ignored.
 | key | default | description |
 |---|---|---|
 | `idle_timeout_s` | `60` | **Disconnect delay**: after failback, leave the hotspot once no client traffic has arrived for this long. 30–3600. Also editable in *Settings* |
+| `uplink_mtu` | `0` | **Hotspot MTU**: the largest packet the phone's mobile connection carries. `0` = auto-detect each time the hotspot is joined (starts at 1280, then measures). `1280`–`1500` = fixed. Lower it (1280 always works) if some sites stall or images don't load over the hotspot. Also editable in *Settings*. See [architecture §6](architecture.md#6-tunnel-and-routing) |
 | `drain_s` | `20` | Extra grace before disconnecting, for open connections to finish |
 | `join_timeout_s` | `30` | Time allowed for one hotspot join attempt |
 | `abort_after_s` | `120` | If no hotspot can be joined within this time of a failover, report the backup WAN as down (FAILED) |

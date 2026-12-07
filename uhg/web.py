@@ -22,6 +22,7 @@ from pathlib import Path
 
 from . import __version__, auth, sysinfo
 from .config import Hotspot
+from .datapath import MAX_MTU, MIN_MTU
 
 log = logging.getLogger("uhg.web")
 
@@ -317,7 +318,8 @@ class WebUI:
                 if path == "/api/status":
                     return self._send(200, ui.status())
                 if path == "/api/settings":
-                    return self._send(200, {"idle_timeout_s": ui.cfg.idle_timeout_s, "drain_s": ui.cfg.drain_s})
+                    return self._send(200, {"idle_timeout_s": ui.cfg.idle_timeout_s, "drain_s": ui.cfg.drain_s,
+                                            "uplink_mtu": ui.cfg.uplink_mtu})
                 if path == "/api/hotspots":
                     return self._send(200, [{"ssid": h.ssid, "priority": h.priority, "enabled": h.enabled,
                                              "has_psk": bool(h.psk)} for h in ui.hs.list()])
@@ -399,10 +401,21 @@ class WebUI:
                     threading.Thread(target=ui.on_hotspots_changed, daemon=True).start()
                     return self._send(200, {"ok": True})
                 if path == "/api/settings":
-                    idle = as_int(b.get("idle_timeout_s", ui.cfg.idle_timeout_s), "idle_timeout_s", 30, 3600)
+                    # validate only what was sent: each setting can be changed on its own
+                    idle, mtu = ui.cfg.idle_timeout_s, ui.cfg.uplink_mtu
+                    if "idle_timeout_s" in b:
+                        idle = as_int(b["idle_timeout_s"], "idle_timeout_s", 30, 3600)
+                    if "uplink_mtu" in b:
+                        mtu = as_int(b["uplink_mtu"], "uplink_mtu", 0, MAX_MTU)
+                        if mtu and mtu < MIN_MTU:
+                            raise BadInput(f"uplink_mtu must be 0 (auto) or {MIN_MTU}-{MAX_MTU}")
+                    mtu_changed = mtu != ui.cfg.uplink_mtu
                     ui.cfg.idle_timeout_s = idle      # engine reads cfg live
+                    ui.cfg.uplink_mtu = mtu
                     ui.cfg.save()
-                    return self._send(200, {"ok": True, "idle_timeout_s": idle})
+                    if mtu_changed:
+                        ui.engine.mtu_setting_changed()
+                    return self._send(200, {"ok": True, "idle_timeout_s": idle, "uplink_mtu": mtu})
                 if path == "/api/scan":
                     return self._send(200, ui.hs.scan())
                 if path == "/api/test":

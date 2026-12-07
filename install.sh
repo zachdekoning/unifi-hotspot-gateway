@@ -71,7 +71,7 @@ fi
 # ------------------------------------------------------------------ packages
 command -v apt-get >/dev/null || { echo "this installer supports Debian-family systems (apt) only"; exit 1; }
 NM_WAS_ACTIVE=0; systemctl is-active --quiet NetworkManager 2>/dev/null && NM_WAS_ACTIVE=1
-PKGS="python3 python3-cryptography network-manager nftables iproute2 iw conntrack"
+PKGS="python3 python3-cryptography network-manager nftables iproute2 iw conntrack iputils-ping"
 MISSING=$(for p in $PKGS; do dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' || echo "$p"; done)
 if [ -n "$MISSING" ]; then
   say "installing packages: $(echo $MISSING)"

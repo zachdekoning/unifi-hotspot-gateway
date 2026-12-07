@@ -36,7 +36,7 @@ Then open `http://127.0.0.1:18080/`. Use `STANDBY` instead of `ACTIVE` for the o
 | command | needs | what it checks |
 |---|---|---|
 | `python3 -m unittest tests.test_units` | Python, `python3-cryptography` | codec, parsing, payload, auth, the HTTP API, input validation |
-| `sudo bash tests/netns_e2e.sh` | Linux root, `nft`, `ip`, `conntrack`, `curl`, `dig`, `ping` | the real datapath and state machine in namespaces: health checks, failover, failback, web API (22 checks) |
+| `sudo bash tests/netns_e2e.sh` | Linux root, `nft`, `ip`, `conntrack`, `curl`, `dig`, `ping`, `ethtool` | the real datapath and state machine in namespaces: health checks, failover, path-MTU detection and clamping, failback, web API (27 checks) |
 | `tests/ui_xss/run.sh` | node + Playwright with Chromium | no XSS with hostile values in every field |
 | `UHG_PASS=… python3 tests/it_controller_adoption.py` | a **test** UniFi Network controller | real adoption, config push, the tunnel WAN, Forget |
 

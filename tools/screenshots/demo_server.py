@@ -50,12 +50,16 @@ class Engine:
                 "reason": f"joined '{PHONE}'" if STATE == "ACTIVE" else "drained",
                 "activations": 3 if STATE == "ACTIVE" else 2, "forced": False, "last_ssid": PHONE,
                 "learned_probe_prefixes": ["13.224.181.0/24"],
+                "uplink_mtu": 1428, "uplink_mtu_source": "detected",
                 "events": [{"t": T0 + dt, "from": a, "to": b, "reason": r} for dt, a, b, r in ev]}
 
     def force_active(self, seconds):
         pass
 
     def cancel_force(self):
+        pass
+
+    def mtu_setting_changed(self):
         pass
 
 

@@ -131,7 +131,7 @@ class PayloadBuilder:
         }
         if hs.get("ip"):
             block["ip_settings"] = {"ipv4_address": hs["ip"], "ipv4_netmask": hs.get("netmask", "255.255.255.0"),
-                                    "mtu": hs.get("mtu", 1500)}
+                                    "mtu": eng.get("uplink_mtu", 1500)}
         block["radio"] = {k: v for k, v in block["radio"].items() if v is not None}
         return sanitize_mbb(block)
 

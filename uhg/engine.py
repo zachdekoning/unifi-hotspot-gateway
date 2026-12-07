@@ -19,6 +19,8 @@ import logging
 import threading
 import time
 
+from .datapath import SAFE_MTU
+
 log = logging.getLogger("uhg.engine")
 
 TICK = 0.5
@@ -54,6 +56,8 @@ class Engine:
         self.last_demand = {}
         self._scanning = False
         self._last_scan = 0.0
+        self._uplink_gen = 0          # bumps on every join/leave: stale MTU probes are discarded
+        self.mtu_source = "safe default"
         self._stop = threading.Event()
         self._lock = threading.RLock()
 
@@ -66,6 +70,7 @@ class Engine:
                     "demand": self.last_demand,
                     "learned_probe_prefixes": sorted(p + ".0/24" for p in self.probe_prefixes),
                     "forced": self.force_until > self.clock(),
+                    "uplink_mtu": self.dp.uplink_mtu, "uplink_mtu_source": self.mtu_source,
                     "events": list(self.events)[-15:]}
 
     def force_active(self, seconds: int) -> None:
@@ -77,6 +82,40 @@ class Engine:
     def cancel_force(self) -> None:
         with self._lock:
             self.force_until = 0.0
+
+    def mtu_setting_changed(self) -> None:
+        """Apply a new uplink_mtu setting at once if the hotspot is in use."""
+        with self._lock:
+            if self.state in ("ACTIVE", "DRAINING"):
+                self._start_mtu(self.cfg.uplink_mtu)
+
+    def _start_mtu(self, setting: int) -> None:
+        """Fixed setting: use it. Auto: safe value now, measured value once the probe is done."""
+        self._uplink_gen += 1
+        if setting:
+            self.mtu_source = "manual"
+            self.dp.set_uplink_mtu(setting)
+            return
+        self.mtu_source = "detecting"
+        self.dp.set_uplink_mtu(SAFE_MTU)
+        threading.Thread(target=self._probe_mtu, args=(self._uplink_gen,), daemon=True, name="mtu").start()
+
+    def _probe_mtu(self, gen: int) -> None:
+        try:
+            mtu = self.dp.probe_path_mtu(self.cfg.probe_real_target)
+        except Exception:
+            log.exception("path MTU probe failed")
+            mtu = None
+        with self._lock:
+            if gen != self._uplink_gen or self.cfg.uplink_mtu:
+                return                                  # left/rejoined/setting changed meanwhile
+            if mtu:
+                self.mtu_source = "detected"
+                self.dp.set_uplink_mtu(mtu)
+                log.info("detected hotspot path MTU %d", mtu)
+            else:
+                self.mtu_source = "safe default (could not measure)"
+                log.warning("could not measure the hotspot path MTU; keeping %d", self.dp.uplink_mtu)
 
     def stop(self) -> None:
         self._stop.set()
@@ -199,6 +238,7 @@ class Engine:
             hs = self.hs.status()
             self.dp.set_uplink(hs.get("ip"), hs.get("gateway"))
             self.dp.apply("active")
+            self._start_mtu(self.cfg.uplink_mtu)
             if self.dns:
                 self.dns.set_upstream(hs.get("dns") or [hs.get("gateway")], hs.get("ip"))
             self.last_ssid = hs.get("ssid", "")
@@ -232,6 +272,7 @@ class Engine:
             self._join_result = False
 
     def _deactivate(self, apply_mode: str = "standby") -> None:
+        self._uplink_gen += 1
         if self.dns:
             self.dns.set_upstream(None, None)
         try:
