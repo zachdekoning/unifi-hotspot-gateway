@@ -48,6 +48,12 @@ SSH-adoption path ([architecture §3](architecture.md#3-adoption)). Make sure
 payloads: UniFi requires certain `mbb.radio` fields ([architecture §4](architecture.md#4-what-the-gateway-reports)).
 Don't remove them.
 
+**UniFi shows "Update available" for the gateway.** Usually it clears by itself within a
+day (the daily catalog check). Clicking *Update* in UniFi is harmless: nothing is
+downloaded or flashed, the gateway just reports the new version and stays Online. If it
+keeps coming back, check *Reported Firmware* under *Settings → Device* for a catalog error
+(the host needs HTTPS access to `fw-update.ui.com`), and that `firmware_auto` isn't `false`.
+
 **Moved to a new host and now there are two U5G devices.** The device identity is the LAN
 MAC. Forget the old device in UniFi (which also removes its "UniFi 5G A" WAN).
 

@@ -21,7 +21,10 @@ Keys you leave out take their default values. Unknown keys are ignored.
 | `device_mac` | `""` | Override the MAC reported to UniFi. Empty = MAC of `lan_iface` |
 | `hostname` | `"U5G-Max"` | Hostname reported to UniFi |
 | `country` | `"US"` | ISO 3166 country code reported as the "radio" country |
-| `model`, `model_display`, `firmware_version` | `UMBBE630`, `U5G Max`, `8.0.4.19980` | The emulated device. Don't change these unless you know UniFi supports the alternative |
+| `model`, `model_display` | `UMBBE630`, `U5G Max` | The emulated device. Don't change these unless you know UniFi supports the alternative |
+| `firmware_version` | `8.0.4.19980` | Built-in default firmware version. Reported until a newer one is known (see below) |
+| `firmware_auto` | `true` | Keep the reported firmware equal to the newest UniFi knows, so UniFi doesn't show "Update available": a daily check of Ubiquiti's firmware catalog, plus whatever version UniFi asks for when someone clicks *Update* (nothing is ever flashed). `false` = always report `firmware_version` and never contact the catalog |
+| `firmware_check_hours` | `24` | How often to check the catalog (±10 %; after a failed check, again in an hour) |
 | `report_host_netmask` | `true` | Report a /32 netmask so UniFi adopts over the inform protocol instead of trying SSH. See [architecture §3](architecture.md#3-adoption) |
 | `inform_url` | `""` | Force a controller URL, e.g. `http://192.168.1.1:8080/inform`. Empty = automatic (the IPv4 default gateway, then `unifi`) |
 

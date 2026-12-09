@@ -96,13 +96,19 @@ class DemoUI(WebUI):
         return s
 
 
+class Firmware:
+    def status(self):
+        return {"version": "8.0.4.19980", "auto": True, "source": "catalog", "latest_catalog": "8.0.4.19980",
+                "checked_at": time.time() - 3 * 3600 - 120, "error": ""}
+
+
 cfg = Config(lan_iface="lo", wifi_iface="wlan0", web_listen="127.0.0.1", web_port=PORT, hotspots=[
     Hotspot(PHONE, "demo-password", 20).__dict__,
     Hotspot("Sam’s Pixel", "demo-password", 10).__dict__,
     Hotspot("Travel Router", "", 5, False).__dict__,
 ])
 cfg.save = lambda *a, **k: None
-DemoUI(cfg, Agent(), Engine(), Hotspots(), Datapath(), lambda: None).start()
+DemoUI(cfg, Agent(), Engine(), Hotspots(), Datapath(), lambda: None, firmware=Firmware()).start()
 print(f"demo UI ({STATE}) on http://127.0.0.1:{PORT}/", flush=True)
 while True:
     time.sleep(3600)

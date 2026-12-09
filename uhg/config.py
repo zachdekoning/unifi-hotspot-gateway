@@ -27,7 +27,12 @@ class Config:
     device_mac: str = ""               # default: MAC of lan_iface
     model: str = "UMBBE630"            # U5G Max (sysid e630)
     model_display: str = "U5G Max"
+    # Built-in default firmware version to report. firmware.py replaces it with the newest
+    # release from Ubiquiti's catalog (checked every firmware_check_hours) or with the version
+    # the controller asks to upgrade to, so UniFi doesn't show "Update available".
     firmware_version: str = "8.0.4.19980"
+    firmware_auto: bool = True         # false: always report firmware_version, never fetch
+    firmware_check_hours: int = 24
     hostname: str = "U5G-Max"
     country: str = "US"
     report_host_netmask: bool = True   # report /32 so UniFi adopts via inform, not SSH (see payload.py)

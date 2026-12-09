@@ -42,6 +42,7 @@ simply how this code works.
 | `uhg/inform.py` | TNBU packet codec: header, AES-128-GCM/CBC, zlib/snappy |
 | `uhg/agent.py` | Inform loop: controller discovery, adoption, applying `mgmt_cfg`/`system_cfg`, `setdefault` |
 | `uhg/payload.py` | Builds the device status JSON (a U5G Max with an `mbb` block derived from the hotspot) |
+| `uhg/firmware.py` | The firmware version to report: daily catalog check, versions requested by the controller ([§4.1](#41-firmware-version)) |
 | `uhg/datapath.py` | GRE device, policy routing, nftables ruleset per mode, counters, the `recent_dst` set |
 | `uhg/dnsprobe.py` | DNS server on the tunnel: synthetic answers in standby, forwarding when active; TCP acceptor |
 | `uhg/engine.py` | STANDBY / ACTIVATING / ACTIVE / DRAINING / FAILED, demand detection, test mode |
@@ -52,7 +53,7 @@ simply how this code works.
 | `uhg/sysinfo.py` | Interface addresses, counters, CPU/memory for the inform payload |
 
 Threads: inform loop, engine tick (every 0.5 s), maintenance (re-asserts GRE and rules
-every 30 s), DNS server, TCP acceptor, HTTP server, and short-lived join/scan workers.
+every 30 s), firmware check (daily), DNS server, TCP acceptor, HTTP server, and short-lived join/scan workers.
 
 Dependencies: Python ≥ 3.9 standard library plus `cryptography`; system tools
 `ip`, `nft`, `conntrack`, `nmcli`, `iw`. No shell is ever invoked: all commands are run as
@@ -128,8 +129,9 @@ Implementation details that matter:
   such login, so it reports `netmask: 255.255.255.255` (`report_host_netmask`). The subnet
   test then fails, the controller logs "discovered via L3 inform, skip SSH adoption", and
   the key arrives in the next inform reply. Nothing else uses that field.
-- **Ignored commands.** `upgrade` (never flash anything) and `cmd` are logged and ignored.
-  `reboot` re-applies the datapath.
+- **Commands.** `upgrade` is never acted on as an upgrade (nothing is downloaded or
+  flashed), but its `version` becomes the reported firmware ([§4.1](#41-firmware-version)).
+  `cmd` is logged and ignored. `reboot` re-applies the datapath.
 
 ## 4. What the gateway reports
 
@@ -155,6 +157,33 @@ U5G reports:
   exception while building the **site-wide** configuration, and provisioning stalls for
   *every* device on the site (observed on 10.6.x: `NullPointerException: mccCc2`).
   `sanitize_mbb()` guarantees them. Keep this in mind if you change the payload.
+
+### 4.1 Firmware version
+
+UniFi Network periodically compares each device's reported `version` with the newest
+firmware it knows for that model, and sets `upgradable` (the "Update available" notice) when
+they are **different**. It is a string comparison, not "older than": a device reporting a
+higher, made-up version would be offered a downgrade. So the gateway reports exactly the
+version UniFi considers newest. The controller formats catalog versions as
+`major.minor.patch[-prerelease].build` (e.g. `8.0.4.19980`), and so does `firmware.py`.
+
+Sources, most authoritative first:
+
+1. **The controller's `upgrade` command.** Clicking *Update* sends
+   `upgrade {version, url, md5sum}`. The gateway ignores the URL and reports `version` from
+   the next inform on (about a second later), like a device that rebooted into it; UniFi
+   shows the update as done and the device stays Online. This is the only way to learn
+   Early Access / beta versions, which the controller fetches with the owner's UI account.
+2. **Ubiquiti's public firmware catalog**, the service the controller itself polls:
+   `GET https://fw-update.ui.com/api/firmware-newest?filter=eq~~product~~unifi-firmware&filter=eq~~channel~~release&filter=eq~~platform~~UMBBE630`.
+   Checked 30 s after start and then every `firmware_check_hours`. A newer release replaces
+   the reported version; an older or missing one changes nothing.
+3. **`firmware_version`** from the config, the built-in default.
+
+The chosen version is stored in `state.json` (`firmware_version`, `firmware_source`), so it
+survives restarts and works without internet access. A catalog version never goes below a
+newer built-in default; a controller-requested version is reported as-is, even if older (a
+deliberate rollback). Versions from either source must match the expected format.
 
 ## 5. What UniFi configures
 
@@ -431,10 +460,11 @@ idle default to 60 s; v2 → v3 replaced the plain-text web password with a hash
 
 | suite | runs where | covers |
 |---|---|---|
-| `tests/test_units.py` | anywhere (`python3 -m unittest tests.test_units`) | inform codec, DNS, DHCP/iw parsing, payload, auth, config migration, the full HTTP setup/login/CSRF flow, malformed input, IP validation |
+| `tests/test_units.py` | anywhere (`python3 -m unittest tests.test_units`) | inform codec, DNS, DHCP/iw parsing, payload, firmware version tracking, path MTU probing and clamping, auth, config migration, the full HTTP setup/login/CSRF flow, malformed input, IP validation |
 | `tests/netns_e2e.sh` | Linux as root | the real datapath and engine in network namespaces: a simulated UDM replays the observed health checks, then a failover over a hotspot path that black-holes packets over 1400 bytes, then failback (27 checks). A veth named `gre1` stands in for GRE, so `ip_gre` isn't needed |
 | `tests/ui_xss/run.sh` | node + Playwright | loads every page with hostile values in every field; fails if anything executes |
 | `tests/it_controller_adoption.py` | against a **test** controller you run | adoption, `system_cfg`, the "UniFi 5G A" network, Forget. Never point it at production |
+| `tests/it_firmware_update.py` | against a **test** controller, with internet access | an older reported firmware is flagged upgradable; the catalog check clears it; *Update* (`upgrade`) is absorbed and the device stays Online |
 | `tests/probe_inform.py` | ad hoc | send one inform and print the decoded reply |
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for how to run them.

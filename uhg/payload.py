@@ -29,8 +29,9 @@ def rssi_percent(rssi: int | None) -> int:
 
 
 class PayloadBuilder:
-    def __init__(self, cfg: Config, engine, hotspots):
+    def __init__(self, cfg: Config, engine, hotspots, firmware=None):
         self.cfg = cfg
+        self.firmware = firmware          # FirmwareTracker: version UniFi considers newest
         self.engine = engine
         self.hotspots = hotspots
         self._cpu_prev = None
@@ -47,7 +48,7 @@ class PayloadBuilder:
         return {
             "model": cfg.model,
             "model_display": cfg.model_display,
-            "version": cfg.firmware_version,
+            "version": self.firmware.version() if self.firmware else cfg.firmware_version,
             "board_rev": 1,
             "serial": mac.replace(":", "").upper(),
             "hostname": cfg.hostname or socket.gethostname(),

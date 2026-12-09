@@ -472,5 +472,151 @@ class WebFlow(unittest.TestCase):
             self.assertIn("frame-ancestors 'none'", r.headers["Content-Security-Policy"])
 
 
+class Firmware(unittest.TestCase):
+    """Reported firmware follows what UniFi considers newest (see uhg/firmware.py)."""
+
+    def setUp(self):
+        import tempfile
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+        from uhg.config import Config, State
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg = Config(firmware_version="8.0.4.19980")
+        self.state = State(Path(self.tmp.name) / "state.json")
+        self.catalog = {"_embedded": {"firmware": []}}
+        self.requests = []
+        test = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                test.requests.append(self.path)
+                body = json.dumps(test.catalog).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.changes = []
+        self.fw = self._tracker()
+
+    def _tracker(self, url=None):
+        from uhg.firmware import FirmwareTracker
+        url = url or f"http://127.0.0.1:{self.httpd.server_port}/api/firmware-newest"
+        return FirmwareTracker(self.cfg, self.state, catalog_url=url, on_change=self.changes.append)
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.tmp.cleanup()
+
+    def rec(self, major, minor, patch, build, platform="UMBBE630", channel="release", pre=None):
+        r = {"platform": platform, "channel": channel, "product": "unifi-firmware",
+             "version": f"v{major}.{minor}.{patch}+{build}", "version_major": major,
+             "version_minor": minor, "version_patch": patch, "version_build": str(build)}
+        if pre:
+            r["version_prerelease"] = pre
+        return r
+
+    def test_version_order(self):
+        from uhg.firmware import newer, valid_version
+        self.assertTrue(newer("8.0.10.1", "8.0.9.99999"))       # numeric, not string order
+        self.assertTrue(newer("8.1.0.20500", "8.0.4.19980"))
+        self.assertTrue(newer("8.1.0.20500", "8.1.0-beta.1.20400"))   # release after its pre-release
+        self.assertFalse(newer("8.0.4.19980", "8.0.4.19980"))
+        for bad in ("v8.0.4+19980", "8.0.4", "8.0.4.1; rm -rf /", "", None, 8):
+            self.assertFalse(valid_version(bad), bad)
+
+    def test_default_until_something_is_known(self):
+        self.assertEqual(self.fw.version(), "8.0.4.19980")
+        self.assertEqual(self.fw.status()["source"], "default")
+
+    def test_catalog_newer_release_is_adopted_and_persisted(self):
+        from uhg.config import State
+        self.catalog["_embedded"]["firmware"] = [
+            self.rec(8, 1, 2, 20500), self.rec(9, 0, 0, 1, platform="UMBBE633"),
+            self.rec(9, 9, 9, 9, channel="beta")]
+        self.assertEqual(self.fw.check_now(), "8.1.2.20500")
+        self.assertEqual(self.fw.version(), "8.1.2.20500")
+        self.assertEqual(self.changes, ["8.1.2.20500"])
+        q = self.requests[0]
+        for f in ("eq~~product~~unifi-firmware", "eq~~channel~~release", "eq~~platform~~UMBBE630"):
+            self.assertIn(f, q)
+        # survives a restart
+        self.fw.state = State(self.state.path)
+        self.assertEqual(self.fw.version(), "8.1.2.20500")
+
+    def test_catalog_older_or_same_changes_nothing(self):
+        self.catalog["_embedded"]["firmware"] = [self.rec(7, 5, 3, 19533)]
+        self.assertEqual(self.fw.check_now(), "7.5.3.19533")
+        self.assertEqual(self.fw.version(), "8.0.4.19980")
+        self.assertEqual(self.changes, [])
+
+    def test_catalog_unreachable_keeps_last_known(self):
+        self.state.update(firmware_version="8.1.2.20500", firmware_source="catalog")
+        fw = self._tracker(url="http://127.0.0.1:1/api/firmware-newest")
+        self.assertIsNone(fw.check_now())
+        self.assertEqual(fw.version(), "8.1.2.20500")
+        self.assertTrue(fw.status()["error"])
+
+    def test_empty_catalog_is_an_error_not_a_downgrade(self):
+        self.assertIsNone(self.fw.check_now())
+        self.assertEqual(self.fw.version(), "8.0.4.19980")
+        self.assertIn("no release firmware", self.fw.status()["error"])
+
+    def test_controller_upgrade_request_wins(self):
+        self.assertTrue(self.fw.accept_from_controller("8.2.0-rc.1.21000"))   # early access
+        self.assertEqual(self.fw.version(), "8.2.0-rc.1.21000")
+        self.catalog["_embedded"]["firmware"] = [self.rec(8, 1, 0, 20000)]   # older release
+        self.fw.check_now()
+        self.assertEqual(self.fw.version(), "8.2.0-rc.1.21000")
+        self.assertFalse(self.fw.accept_from_controller("not-a-version"))
+        self.assertEqual(self.fw.version(), "8.2.0-rc.1.21000")
+
+    def test_newer_builtin_default_beats_stale_catalog_value(self):
+        self.state.update(firmware_version="7.5.3.19533", firmware_source="catalog")
+        self.assertEqual(self.fw.version(), "8.0.4.19980")
+
+    def test_auto_off_reports_config_value_and_never_fetches(self):
+        self.cfg.firmware_auto = False
+        self.state.update(firmware_version="8.1.2.20500", firmware_source="catalog")
+        self.assertEqual(self.fw.version(), "8.0.4.19980")
+        self.assertIsNone(self.fw.check_now())
+        self.assertEqual(self.requests, [])
+
+    def test_agent_upgrade_reply_and_payload(self):
+        from uhg.agent import InformAgent
+        from uhg.config import Config
+        from uhg.payload import PayloadBuilder
+
+        class E:
+            def status(self):
+                return {"state": "STANDBY"}
+
+        class Hs:
+            def status(self):
+                return {}
+
+            def configured(self):
+                return True
+
+            def list(self):
+                return []
+
+        cfg = Config(device_mac="74:ac:b9:00:00:01", lan_iface="lo", wifi_iface="lo")
+        self.fw.cfg = cfg
+        pb = PayloadBuilder(cfg, E(), Hs(), self.fw)
+        agent = InformAgent(cfg, self.state, pb, firmware=self.fw)
+        self.assertEqual(agent.build_payload("http://x/inform")["version"], "8.0.4.19980")
+        agent._handle_response({"_type": "upgrade", "version": "8.1.2.20500",
+                                "url": "https://fw-download.example/x.bin"})
+        self.assertEqual(agent.build_payload("http://x/inform")["version"], "8.1.2.20500")
+        self.assertEqual(agent.interval, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
