@@ -29,8 +29,10 @@ class InformAgent:
     def __init__(self, cfg: Config, state: State,
                  payload_builder: Callable[[], dict],
                  on_system_cfg: Callable[[dict], None] = lambda c: None,
-                 on_reset: Callable[[], None] = lambda: None):
+                 on_reset: Callable[[], None] = lambda: None,
+                 firmware=None):
         self.cfg = cfg
+        self.firmware = firmware          # FirmwareTracker (optional)
         self.state = state
         self.payload_builder = payload_builder
         self.on_system_cfg = on_system_cfg
@@ -175,9 +177,15 @@ class InformAgent:
             log.info("controller requested reboot -> re-applying datapath")
             self.on_system_cfg(parse_kv(self.state.get("system_cfg", "")))
         elif t == "upgrade":
-            # We are not a real U5G: never flash anything. Report the same version.
-            log.warning("ignoring firmware upgrade request to %s", msg.get("version"))
-            self.last_error = "controller requested a firmware upgrade (ignored)"
+            # We are not a real U5G: never download or flash anything. But report the
+            # requested version from now on, like a real device after rebooting into it;
+            # otherwise UniFi keeps showing "Update available" (see firmware.py).
+            version = msg.get("version")
+            if self.firmware and self.firmware.accept_from_controller(version):
+                log.info("controller requested firmware %s: reporting it (nothing is flashed)", version)
+            else:
+                log.warning("ignoring firmware upgrade request to %r", version)
+            self.interval = 1          # report the new version right away
         elif t == "cmd":
             log.info("ignoring controller cmd %s", msg.get("cmd"))
         else:

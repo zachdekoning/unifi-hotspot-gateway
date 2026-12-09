@@ -24,6 +24,7 @@ from .config import CONFIG_PATH, Config, State
 from .datapath import DNS_PORT, TCP_ACCEPT_PORT, Datapath
 from .dnsprobe import ProbeDNS, TcpAcceptor
 from .engine import Engine
+from .firmware import FirmwareTracker
 from .hotspot import HotspotManager
 from .payload import PayloadBuilder
 from .web import WebUI
@@ -39,9 +40,12 @@ class Daemon:
         self.dns = ProbeDNS("0.0.0.0", DNS_PORT, cfg.probe_domains, cfg.probe_answer_ipv4)
         self.tcp = TcpAcceptor(TCP_ACCEPT_PORT)
         self.engine = Engine(cfg, self.dp, self.hs, self.dns)
-        self.agent = InformAgent(cfg, state, PayloadBuilder(cfg, self.engine, self.hs),
-                                 on_system_cfg=self.apply_system_cfg, on_reset=lambda: None)
-        self.web = WebUI(cfg, self.agent, self.engine, self.hs, self.dp, self.hs.sync_profiles)
+        self.firmware = FirmwareTracker(cfg, state, on_change=lambda v: self.agent.inform_now())
+        self.agent = InformAgent(cfg, state, PayloadBuilder(cfg, self.engine, self.hs, self.firmware),
+                                 on_system_cfg=self.apply_system_cfg, on_reset=lambda: None,
+                                 firmware=self.firmware)
+        self.web = WebUI(cfg, self.agent, self.engine, self.hs, self.dp, self.hs.sync_profiles,
+                         firmware=self.firmware)
         self._stop = threading.Event()
 
     def apply_system_cfg(self, kv: dict) -> None:
@@ -84,13 +88,15 @@ class Daemon:
         self.dns.start()
         self.tcp.start()
         self.web.start()
-        for target, name in ((self.engine.run, "engine"), (self.agent.run, "inform"), (self.maintain, "maint")):
+        for target, name in ((self.engine.run, "engine"), (self.agent.run, "inform"), (self.maintain, "maint"),
+                             (self.firmware.run, "firmware")):
             threading.Thread(target=target, daemon=True, name=name).start()
 
     def stop(self) -> None:
         self._stop.set()
         self.engine.stop()
         self.agent.stop()
+        self.firmware.stop()
         try:
             self.hs.disconnect()
         finally:

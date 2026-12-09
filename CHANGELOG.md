@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **No more "Update available" for the gateway in UniFi.** UniFi Network shows the notice
+  whenever the reported firmware differs from the newest it knows, so the gateway now reports
+  that version: it checks Ubiquiti's public firmware catalog once a day (newest release for
+  the U5G Max), and when someone clicks *Update* in UniFi it reports the requested version
+  from then on (nothing is downloaded or flashed; this also covers Early Access firmware,
+  which the public catalog doesn't list). The last known version is kept across restarts.
+  New settings `firmware_auto` and `firmware_check_hours`; the web UI shows the reported
+  version under *Device*.
+
 ## 0.1.0 (unreleased)
 
 First public release, under the MIT License.

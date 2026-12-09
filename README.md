@@ -219,8 +219,9 @@ unless you delete it. Then **Forget** the device in UniFi Network, which also re
 ## Limitations
 
 - **It emulates a UniFi device.** It is tested against the UniFi versions listed above, and
-  a future UniFi release could change the behaviour it relies on. Firmware upgrade requests
-  from UniFi are ignored, so nothing is ever flashed.
+  a future UniFi release could change the behaviour it relies on. Nothing is ever flashed:
+  when UniFi asks for a firmware upgrade, the gateway just reports the new version (see
+  [architecture §4.1](docs/architecture.md#41-firmware-version)).
 - **IPv4 only** through the backup WAN.
 - **The first seconds of an outage fail fast.** Until the hotspot is joined, new connections
   through the backup WAN are refused rather than left hanging; apps retry and carry on once

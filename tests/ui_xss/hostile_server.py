@@ -20,8 +20,10 @@ class Hs:
 class Dp:
     gre_ip, peer_ip, remote_ip = X[0], X[1], X[2]
     def counters(self): return {"fwd_bytes": 5}
+class Fw:
+    def status(self): return {"version": X[0], "auto": True, "source": X[1], "latest_catalog": X[2], "checked_at": time.time() - 60, "error": X[3]}
 cfg = Config(lan_iface="lo", wifi_iface=X[3], web_listen="127.0.0.1", web_port=int(sys.argv[1]) if len(sys.argv) > 1 else 18103,
              hotspots=[Hotspot(x, "", 10).__dict__ for x in X])
 cfg.save = lambda *a, **k: None
-WebUI(cfg, Agent(), Eng(), Hs(), Dp(), lambda: None).start()
+WebUI(cfg, Agent(), Eng(), Hs(), Dp(), lambda: None, firmware=Fw()).start()
 while True: time.sleep(60)
