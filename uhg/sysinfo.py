@@ -39,6 +39,13 @@ def iface_up(iface: str) -> bool:
         return False
 
 
+def iface_mtu(iface: str) -> int | None:
+    try:
+        return int(Path(f"/sys/class/net/{iface}/mtu").read_text())
+    except (OSError, ValueError):
+        return None
+
+
 def iface_counters(iface: str) -> dict[str, int]:
     base = Path(f"/sys/class/net/{iface}/statistics")
     out = {}

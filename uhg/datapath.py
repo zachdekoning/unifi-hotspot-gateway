@@ -8,6 +8,14 @@ Policy routing:
     pref 1002  from <wlan ip>     lookup <route_table>   (the host's own checks through the hotspot)
 
 nftables table `inet uhg` is replaced atomically on every state change.
+
+MTU: UniFi gives gre1 a fixed MTU of 1476 (1500 - 20 outer IPv4 - 4 GRE) on its end, and so do we.
+The narrowest link is usually not the tunnel but the phone's cellular uplink behind wlan0, which
+this host cannot see. So the hotspot default route carries a locked `uplink_mtu` (configured, or
+measured with probe_path_mtu) and TCP SYNs in both directions are clamped to fit it:
+  * TCP: both ends agree on segments that fit, nothing has to be fragmented or discovered;
+  * other traffic with DF set: this host answers ICMP "fragmentation needed" itself, so path MTU
+    discovery works even when the cellular network drops those messages (a "PMTU black hole").
 """
 from __future__ import annotations
 
@@ -35,6 +43,11 @@ DNS_PORT = 5399
 TCP_ACCEPT_PORT = 9443     # standby: accepts UniFi TCP health-check connects
 RECENT_S = 15              # window of the recent_dst dynamic set
 RULE_PREFS = (1000, 1001, 1002)
+
+GRE_MTU = 1476             # what UniFi configures on its end of the tunnel
+MIN_MTU = 1280             # IPv6 minimum link MTU: safe on any path; floor for settings and probing
+MAX_MTU = 1500
+SAFE_MTU = MIN_MTU         # used until auto-detection has a result, or when it cannot measure
 
 
 class Runner:
@@ -76,6 +89,8 @@ class Datapath:
         self.local_ip = None          # our LAN IP
         self.mode = None
         self._addr = None
+        self.uplink_mtu = SAFE_MTU    # path MTU through the hotspot (locked on its default route)
+        self._uplink = (None, None)   # (wlan ip, wlan gateway) currently routed
         self._lock = threading.RLock()
 
     # ---------------------------------------------------------------- addresses
@@ -131,7 +146,7 @@ class Datapath:
             if not exists or self._addr != want_addr or not sysinfo.iface_up(cfg.gre_iface):
                 r(f"ip addr flush dev {cfg.gre_iface}")
                 r(f"ip addr add {self.gre_ip}/{self.prefixlen} dev {cfg.gre_iface}", check=True)
-                r(f"ip link set {cfg.gre_iface} mtu 1476 up", check=True)
+                r(f"ip link set {cfg.gre_iface} mtu {GRE_MTU} up", check=True)
                 for k, v in (("net.ipv4.ip_forward", "1"),
                              (f"net.ipv4.conf.{cfg.gre_iface}.rp_filter", "2"),
                              (f"net.ipv4.conf.{cfg.wifi_iface}.rp_filter", "2")):
@@ -162,12 +177,75 @@ class Datapath:
         wlan_ip, wlan_gw = ipv4_or_none(wlan_ip), ipv4_or_none(wlan_gw)   # from the hotspot's DHCP
         r(f"ip route del default table {cfg.route_table}")
         r(f"ip rule del pref 1002")
+        self._uplink = (wlan_ip, wlan_gw) if wlan_ip and wlan_gw else (None, None)
         if wlan_ip and wlan_gw:
-            r(f"ip route replace default via {wlan_gw} dev {cfg.wifi_iface} onlink table {cfg.route_table}",
-              check=True)
+            self._default_route(check=True)
             r(f"ip rule add pref 1002 from {wlan_ip} lookup {cfg.route_table}")
         r(f"ip route replace {self.peer_ip}/32 dev {cfg.gre_iface} table {cfg.route_table}")
         r("ip route flush cache")
+
+    def _default_route(self, check: bool = False) -> None:
+        # `mtu lock`: the kernel never raises this from PMTU messages, and forwarding a DF packet
+        # larger than it makes this host send "fragmentation needed" back through the tunnel.
+        cfg = self.cfg
+        self.run(f"ip route replace default via {self._uplink[1]} dev {cfg.wifi_iface} onlink "
+                 f"table {cfg.route_table} mtu lock {self.uplink_mtu}", check=check)
+
+    @property
+    def mss(self) -> int:
+        """TCP MSS that fits both the tunnel and the hotspot path (20 B IPv4 + 20 B TCP)."""
+        return min(self.uplink_mtu, GRE_MTU) - 40
+
+    def set_uplink_mtu(self, mtu: int) -> None:
+        """Change the hotspot path MTU live: default route + MSS clamp."""
+        mtu = max(MIN_MTU, min(MAX_MTU, int(mtu)))
+        with self._lock:
+            if mtu == self.uplink_mtu:
+                return
+            self.uplink_mtu = mtu
+            if self._uplink[1]:
+                self._default_route()
+                self.run("ip route flush cache")
+            if self.mode:
+                self.apply(self.mode)
+        log.info("hotspot path MTU %d (TCP MSS %d)", mtu, self.mss)
+
+    def probe_path_mtu(self, target: str, lo: int = MIN_MTU, hi: int = MAX_MTU, tries: int = 2) -> int | None:
+        """Measure the IPv4 path MTU through the hotspot with don't-fragment pings to `target`.
+
+        Like `tracepath`, but a lost probe counts as "too big" too: a cellular network that
+        silently drops oversized packets (no ICMP back) is exactly the case being detected.
+        Returns None when even `lo` does not get through (no ICMP to target, link down):
+        nothing can be concluded then.
+
+        The probe needs a route without the MTU lock, or the kernel refuses large probes
+        locally; a temporary host route for `target` provides it.
+        """
+        cfg, (src, gw) = self.cfg, self._uplink
+        target = ipv4_or_none(target)
+        if not (src and gw and target):
+            return None
+        hi = min(hi, sysinfo.iface_mtu(cfg.wifi_iface) or hi)
+        host_route = f"{target}/32 via {gw} dev {cfg.wifi_iface} onlink table {cfg.route_table}"
+        self.run(f"ip route replace {host_route}")
+        self.run(f"ip route flush cache")
+
+        def fits(mtu: int) -> bool:
+            # payload = MTU - 20 (IPv4) - 8 (ICMP)
+            return any(self.run(f"ping -n -q -M do -c 1 -W 1 -I {src} -s {mtu - 28} {target}").returncode == 0
+                       for _ in range(tries))
+        try:
+            if not fits(lo):
+                return None
+            if fits(hi):
+                return hi
+            while hi - lo > 1:                     # invariant: lo fits, hi does not
+                mid = (lo + hi) // 2
+                lo, hi = (mid, hi) if fits(mid) else (lo, mid)
+            return lo
+        finally:
+            self.run(f"ip route del {host_route}")
+            self.run("ip route flush cache")
 
     # --------------------------------------------------------------- nftables
     def ruleset(self, mode: str) -> str:
@@ -230,7 +308,7 @@ class Datapath:
 
   chain forward {{
     type filter hook forward priority filter; policy accept;
-    oifname {{ "{g}", "{w}" }} tcp flags syn tcp option maxseg size set rt mtu
+    oifname {{ "{g}", "{w}" }} tcp flags syn tcp option maxseg size > {self.mss} tcp option maxseg size set {self.mss}
     iifname "{g}" oifname "{w}" counter name "fwd_bytes" accept
     iifname "{g}" reject with icmpx type host-unreachable
     iifname "{w}" oifname "{g}" ct state established,related accept

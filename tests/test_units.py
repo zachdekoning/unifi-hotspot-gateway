@@ -213,6 +213,90 @@ class ExternalValues(unittest.TestCase):
         self.assertEqual(d.upstream, ["172.20.10.1"])
 
 
+class PathMTU(unittest.TestCase):
+    """Hotspot path MTU: probing, route MTU lock and MSS clamp."""
+
+    class FakePath:
+        """Runner stand-in: DF pings fit when size + 28 <= path_mtu; records commands."""
+
+        def __init__(self, path_mtu, icmp=True):
+            self.path_mtu, self.icmp, self.history = path_mtu, icmp, []
+
+        def __call__(self, cmd, check=False, stdin=None):
+            import re
+            import subprocess
+            self.history.append(cmd)
+            rc = 0
+            m = re.search(r"-s (\d+)", cmd)
+            if cmd.startswith("ping") and m:
+                rc = 0 if self.icmp and int(m.group(1)) + 28 <= self.path_mtu else 1
+            return subprocess.CompletedProcess(cmd, rc, "", "")
+
+    def dp(self, path_mtu=1500, icmp=True):
+        from uhg.config import Config
+        from uhg.datapath import Datapath
+        dp = Datapath(Config(), gre_kind="existing")
+        dp.run = self.FakePath(path_mtu, icmp)
+        dp.set_uplink("172.20.10.2", "172.20.10.1")
+        return dp
+
+    def test_probe_finds_path_mtu(self):
+        for real in (1280, 1281, 1400, 1428, 1472, 1499, 1500):
+            dp = self.dp(real)
+            self.assertEqual(dp.probe_path_mtu("1.1.1.1"), real, real)
+            h = dp.run.history
+            self.assertTrue(any(c.startswith("ip route replace 1.1.1.1/32 via 172.20.10.1") for c in h))
+            self.assertTrue(h[-2].startswith("ip route del 1.1.1.1/32"), h[-2:])   # temp route removed
+            self.assertTrue(all("-I 172.20.10.2" in c for c in h if c.startswith("ping")))
+            self.assertLessEqual(sum(c.startswith("ping") for c in h), 2 * 12)
+
+    def test_probe_inconclusive(self):
+        self.assertIsNone(self.dp(1500, icmp=False).probe_path_mtu("1.1.1.1"))   # target drops ICMP
+        self.assertIsNone(self.dp(1200).probe_path_mtu("1.1.1.1"))               # below the floor
+        dp = self.dp()
+        dp.set_uplink(None, None)
+        self.assertIsNone(dp.probe_path_mtu("1.1.1.1"))                          # not connected
+        self.assertIsNone(self.dp().probe_path_mtu("1.1.1.1; reboot"))
+
+    def test_route_lock_and_mss_clamp(self):
+        dp = self.dp()
+        self.assertIn("table 100 mtu lock 1280", next(c for c in dp.run.history if "default via" in c))
+        self.assertIn("maxseg size > 1240 tcp option maxseg size set 1240", dp.ruleset("active"))
+        dp.mode = "active"
+        dp.set_uplink_mtu(1428)
+        h = dp.run.history
+        self.assertTrue(any("default via 172.20.10.1" in c and c.endswith("mtu lock 1428") for c in h))
+        self.assertIn("maxseg size set 1388", dp.ruleset("active"))
+        dp.set_uplink_mtu(1500)                    # the tunnel (1476) is narrower then
+        self.assertIn("maxseg size set 1436", dp.ruleset("active"))
+        dp.set_uplink_mtu(100)                     # clamped to the floor
+        self.assertEqual(dp.uplink_mtu, 1280)
+
+    def test_engine_auto_and_manual(self):
+        import time as _t
+        from uhg.config import Config
+        from uhg.engine import Engine
+        dp = self.dp(1428)
+        cfg = Config()
+        eng = Engine(cfg, dp, hotspots=None)
+        eng.state = "ACTIVE"
+        eng.mtu_setting_changed()                  # auto
+        for _ in range(100):
+            if eng.mtu_source != "detecting":
+                break
+            _t.sleep(0.02)
+        self.assertEqual((dp.uplink_mtu, eng.mtu_source), (1428, "detected"))
+        cfg.uplink_mtu = 1300
+        eng.mtu_setting_changed()
+        self.assertEqual((dp.uplink_mtu, eng.mtu_source), (1300, "manual"))
+        # a probe that finishes after the hotspot was left is discarded
+        cfg.uplink_mtu = 0
+        gen = eng._uplink_gen
+        eng._uplink_gen += 1
+        eng._probe_mtu(gen)
+        self.assertEqual(dp.uplink_mtu, 1300)
+
+
 class WebFlow(unittest.TestCase):
     """First-run setup, login, cookie/Basic auth and CSRF checks against the real handler."""
 
@@ -234,6 +318,9 @@ class WebFlow(unittest.TestCase):
 
             def force_active(self, seconds):
                 self.forced = seconds
+
+            def mtu_setting_changed(self):
+                self.mtu_changes = getattr(self, "mtu_changes", 0) + 1
 
         class Hs:
             def status(self):
@@ -320,6 +407,10 @@ class WebFlow(unittest.TestCase):
             ("/api/hotspots", {"ssid": "a"}),
             ("/api/settings", {"idle_timeout_s": 10 ** 400}),
             ("/api/settings", {"idle_timeout_s": 29}),
+            ("/api/settings", {"uplink_mtu": 1279}),
+            ("/api/settings", {"uplink_mtu": 1501}),
+            ("/api/settings", {"uplink_mtu": -1}),
+            ("/api/settings", {"uplink_mtu": "auto"}),
             ("/api/settings", ["x"]),
             ("/api/setup", {"password": ["x"]}),
             ("/api/setup", {"password": "x" * 300}),
@@ -339,6 +430,11 @@ class WebFlow(unittest.TestCase):
               {"ssid": "Alex’s iPhone", "psk": "pass word ~!", "priority": "5"}]
         self.assertEqual(self.req("/api/hotspots", ok)[0], 200)
         self.assertEqual(self.cfg.hotspots[0]["ssid"], "<img src=x onerror=alert(1)>")
+        self.assertEqual(self.req("/api/settings", {"uplink_mtu": 1400})[1]["uplink_mtu"], 1400)
+        self.assertEqual(self.req("/api/settings", {"idle_timeout_s": 60})[1]["uplink_mtu"], 1400)   # kept
+        self.assertEqual(self.req("/api/settings", {"uplink_mtu": 0})[0], 200)
+        self.assertEqual((self.cfg.uplink_mtu, self.ui.engine.mtu_changes), (0, 2))
+        self.assertEqual(self.req("/api/settings")[1]["uplink_mtu"], 0)
 
     def test_negative_content_length_does_not_hang(self):
         import socket

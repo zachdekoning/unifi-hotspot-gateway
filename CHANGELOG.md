@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Hotspot MTU: detected automatically after each hotspot join (don't-fragment probe that
+  also catches networks that silently drop large packets), or set by hand in *Settings*
+  (`uplink_mtu`). TCP MSS is clamped to it in both directions, and oversized non-TCP
+  packets get "fragmentation needed" from the gateway. This fixes sites that load without
+  their images over phone hotspots whose mobile MTU is below the tunnel's 1476.
+  Thanks to the Reddit user who reported it and found that 1280 fixed it.
+- `/api/settings` accepts each setting on its own.
+- Installer: adds `iputils-ping` (used by the MTU probe).
 - **No more "Update available" for the gateway in UniFi.** UniFi Network shows the notice
   whenever the reported firmware differs from the newest it knows, so the gateway now reports
   that version: it checks Ubiquiti's public firmware catalog once a day (newest release for

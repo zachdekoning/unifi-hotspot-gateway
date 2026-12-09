@@ -145,7 +145,7 @@ U5G reports:
             "signal": -54, "signal_percent": 92, "rsrp": -84, "mcc": 0, "mnc": 0},
   "sim": [{"slot": 1, "card_present": true, "active": true, "iccid": "89…", "spn": "Alex’s iPhone",
            "rxbytes": 0, "txbytes": 0}],
-  "ip_settings": {"ipv4_address": "172.20.10.3", "ipv4_netmask": "255.255.255.240", "mtu": 1500}}
+  "ip_settings": {"ipv4_address": "172.20.10.3", "ipv4_netmask": "255.255.255.240", "mtu": 1428}}
 ```
 
 - Each configured hotspot is reported as a "SIM slot", with a stable pseudo-ICCID derived
@@ -229,9 +229,40 @@ to the hotspot:
 | `pref 1002 from <hotspot IP> lookup 100` | traffic the host sends from its hotspot address (DNS forwarding) uses the hotspot |
 
 Table 100 holds the route to the tunnel peer (`100.127.125.129/32 dev gre1`) and, only
-while active, `default via <hotspot gateway> dev wlan0 onlink`. NetworkManager is told to
+while active, `default via <hotspot gateway> dev wlan0 onlink mtu lock <uplink MTU>`. NetworkManager is told to
 put the hotspot's own routes into table 100 too (`ipv4.route-table 100`), so joining the
 hotspot never changes the host's main default route.
+
+**MTU.** UniFi sets 1476 on its end of the tunnel (1500 Ethernet − 20 outer IPv4 − 4 GRE),
+and so does the gateway. The tunnel is usually not the narrowest link, though. The phone's
+mobile connection behind `wlan0` often carries less (carrier MTUs around 1400–1440, minus
+another 20 bytes when the phone translates IPv4 onto an IPv6-only network). Some mobile
+networks also drop oversized packets without sending the ICMP "fragmentation needed"
+message that path MTU discovery depends on. When that happens, small requests work but
+large responses stall: pages load and their images don't.
+
+The gateway can't see the phone's mobile MTU, so it works with an **uplink MTU**:
+
+- `uplink_mtu` set to 1280–1500: that value is used.
+- `uplink_mtu` = 0 (auto, the default): the gateway starts at 1280, which works on any IPv4
+  path. Right after joining, `Datapath.probe_path_mtu` sends don't-fragment pings from the
+  hotspot address to `probe_real_target` and binary-searches the largest size that gets
+  through. A lost probe counts as "too big", so a network that silently drops large packets
+  is measured correctly. The probe uses a temporary host route without the MTU lock, takes
+  ≤ ~20 s, and runs in the background. If it can't measure anything (for example the target
+  doesn't answer pings), the gateway stays at 1280.
+
+The uplink MTU is applied in two places:
+
+1. The TCP MSS of SYNs in both directions is clamped to `min(uplink MTU, 1476) − 40`, so
+   TCP never sends a segment that is too large.
+2. The hotspot default route gets `mtu lock <uplink MTU>`. Any other forwarded packet with
+   DF set that is too large gets "fragmentation needed" **from this gateway**. Path MTU
+   discovery then works even if the mobile network drops those messages.
+
+The real U5G does the same with its modem's MTU (`min(wwan MTU, 1476) − 40`). The current
+value and its source (detected / manual / safe default) are shown on the dashboard and
+reported to UniFi in `ip_settings.mtu`.
 
 ## 7. Datapath modes (nftables)
 
@@ -249,7 +280,7 @@ Always present:
   nothing new is accepted from the Wi-Fi interface.
 - `forward`: `gre1 → wlan0` is accepted (and counted as `fwd_bytes`); everything else from
   `gre1` is rejected with host-unreachable; return traffic is allowed; the MSS is clamped to
-  the route MTU.
+  fit the uplink MTU (see §6).
 - `postrouting`: masquerade out of the Wi-Fi interface.
 
 | mode | extra rules | effect |
@@ -383,7 +414,7 @@ TCP-connect health check needs.
 | GET | `/api/status` | engine, adoption, tunnel, hotspot link, counters, host |
 | GET/POST | `/api/hotspots` | list (passwords never returned) / replace the list; `psk: null` keeps the stored one |
 | POST | `/api/scan` | nearby networks |
-| GET/POST | `/api/settings` | `idle_timeout_s` (30–3600), applied live |
+| GET/POST | `/api/settings` | `idle_timeout_s` (30–3600) and `uplink_mtu` (0 = auto, or 1280–1500), applied live; send either or both |
 | POST | `/api/test`, `/api/test/cancel` | start (`seconds` 60–3600) / end test mode |
 
 **Access model** (`auth.py`):
@@ -429,8 +460,8 @@ idle default to 60 s; v2 → v3 replaced the plain-text web password with a hash
 
 | suite | runs where | covers |
 |---|---|---|
-| `tests/test_units.py` | anywhere (`python3 -m unittest tests.test_units`) | inform codec, DNS, DHCP/iw parsing, payload, firmware version tracking, auth, config migration, the full HTTP setup/login/CSRF flow, malformed input, IP validation |
-| `tests/netns_e2e.sh` | Linux as root | the real datapath and engine in network namespaces: a simulated UDM replays the observed health checks, then a failover, then failback (22 checks). A veth named `gre1` stands in for GRE, so `ip_gre` isn't needed |
+| `tests/test_units.py` | anywhere (`python3 -m unittest tests.test_units`) | inform codec, DNS, DHCP/iw parsing, payload, firmware version tracking, path MTU probing and clamping, auth, config migration, the full HTTP setup/login/CSRF flow, malformed input, IP validation |
+| `tests/netns_e2e.sh` | Linux as root | the real datapath and engine in network namespaces: a simulated UDM replays the observed health checks, then a failover over a hotspot path that black-holes packets over 1400 bytes, then failback (27 checks). A veth named `gre1` stands in for GRE, so `ip_gre` isn't needed |
 | `tests/ui_xss/run.sh` | node + Playwright | loads every page with hostile values in every field; fails if anything executes |
 | `tests/it_controller_adoption.py` | against a **test** controller you run | adoption, `system_cfg`, the "UniFi 5G A" network, Forget. Never point it at production |
 | `tests/it_firmware_update.py` | against a **test** controller, with internet access | an older reported firmware is flagged upgradable; the catalog check clears it; *Update* (`upgrade`) is absorbed and the device stays Online |

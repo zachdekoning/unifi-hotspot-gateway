@@ -62,6 +62,10 @@ class Config:
     abort_after_s: int = 120           # give up spoofing health if no hotspot this long
     drain_s: int = 20
     ignore_ports: list = field(default_factory=lambda: [53, 123])   # never count as trigger
+    # Path MTU through the hotspot (bytes). 0 = auto: start at 1280 and measure the real value
+    # after joining (see datapath.probe_path_mtu); 1280-1500 = fixed. Phones' cellular links are
+    # often below the tunnel's 1476, and their networks may drop oversized packets silently.
+    uplink_mtu: int = 0
 
     # --- hotspots & UI --------------------------------------------------------
     hotspots: list = field(default_factory=list)   # list[Hotspot as dict]

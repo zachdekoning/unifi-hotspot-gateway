@@ -73,7 +73,7 @@ main{padding:74px 28px 40px 236px;max-width:1240px}
 .ibtn{width:30px;height:30px;padding:0;justify-content:center}
 label.f{display:block;margin-bottom:14px}
 label.f>span{display:block;color:var(--tx2);font-size:12px;margin-bottom:5px;font-weight:500}
-input[type=text],input[type=password],input[type=number]{font:inherit;height:32px;width:100%;padding:0 10px;border:1px solid var(--line);
+input[type=text],input[type=password],input[type=number],select{font:inherit;height:32px;width:100%;padding:0 10px;border:1px solid var(--line);
   border-radius:4px;background:var(--panel);color:var(--tx);outline:none}
 input:focus{border-color:var(--pri);box-shadow:0 0 0 3px var(--pri-bg)}
 .help{font-size:12px;color:var(--tx3);margin-top:5px}
@@ -265,12 +265,17 @@ tbody tr:hover td{background:var(--hover)}
   <section data-page="settings" class="hidden">
     <div class="ph"><h1>Settings</h1></div>
     <div class="grid g2">
-      <div class="card" style="margin:0"><div class="hd">Failback</div><div class="bd">
+      <div class="card" style="margin:0"><div class="hd">Hotspot Connection</div><div class="bd">
         <form id="setForm">
           <label class="f"><span>Disconnect Delay</span>
             <div class="suffix"><input type="number" id="idle" min="30" max="3600" required><span class="mut">seconds</span></div>
             <div class="help">After UniFi returns to its primary WAN, leave the hotspot once there has been no client traffic for this long
               (plus <span id="drainS">20</span> s to let connections finish). Traffic returning within the window, e.g. a flapping WAN1, keeps the hotspot connected.</div></label>
+          <label class="f"><span>Hotspot MTU</span>
+            <div class="suffix"><select id="mtuMode" style="max-width:160px"><option value="auto">Auto-detect</option><option value="manual">Manual</option></select>
+              <input type="number" id="mtu" min="1280" max="1500" class="hidden"><span class="mut hidden" id="mtuUnit">bytes</span></div>
+            <div class="help">Largest packet the phone's mobile connection carries. Too high and some sites stall (e.g. pages load but images don't).
+              Auto-detect measures it each time the hotspot is joined; 1280 always works. Current: <span id="mtuNow">–</span></div></label>
           <button class="btn">Apply Changes</button>
         </form></div></div>
       <div class="card" style="margin:0"><div class="hd">Security</div><div class="bd">
@@ -471,8 +476,10 @@ async function refresh(){
   kv("kvLink",{"Status":h.connected?`<span class="pill pri">Connected</span>`:`<span class="pill">Not connected</span>`,
     "Network":esc(h.ssid),"Signal":dbm!==null?`${bars(Math.max(0,Math.min(100,2*(dbm+100))))} ${dbm} dBm`:null,
     "Address":h.ip?`<span class="mono">${esc(h.ip)}</span>`:null,"Gateway":h.gateway?`<span class="mono">${esc(h.gateway)}</span>`:null,
+    "MTU":h.connected&&e.uplink_mtu?`${esc(e.uplink_mtu)} <span class="mut">${esc(e.uplink_mtu_source||"")}</span>`:undefined,
     "Warning":h.foreign_connection?`<span style="color:var(--warn)">${esc(S.host.wifi_iface)} is in use by ${esc(h.foreign_connection)}</span>`:undefined});
 
+  mtuNow();
   // activity
   const ev=e.events.slice().reverse();$("evEmpty").classList.toggle("hidden",ev.length>0);
   $("evBody").innerHTML=ev.map(x=>{const f=pick(STATES,x.from,[String(x.from),"","plain"]),t=pick(STATES,x.to,[String(x.to),"","plain"]);
@@ -546,9 +553,15 @@ $("scrim").onclick=()=>{if($("setupModal").classList.contains("hidden"))closeAll
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("setupModal").classList.contains("hidden"))closeAll()});
 
 /* ---------------- settings ---------------- */
-async function loadSettings(){try{const d=await api("/api/settings");if(document.activeElement!==$("idle"))$("idle").value=d.idle_timeout_s;$("drainS").textContent=d.drain_s}catch(e){}}
-$("setForm").onsubmit=async e=>{e.preventDefault();try{const d=await api("/api/settings",{idle_timeout_s:parseInt($("idle").value,10)});
-  toast(`Disconnect delay set to ${d.idle_timeout_s} seconds`)}catch(x){fail(x)}};
+function mtuModeUi(){const m=$("mtuMode").value==="manual";$("mtu").classList.toggle("hidden",!m);$("mtuUnit").classList.toggle("hidden",!m);$("mtu").required=m}
+async function loadSettings(){try{const d=await api("/api/settings");if(document.activeElement!==$("idle"))$("idle").value=d.idle_timeout_s;$("drainS").textContent=d.drain_s;
+  if(![$("mtu"),$("mtuMode")].includes(document.activeElement)){$("mtuMode").value=d.uplink_mtu?"manual":"auto";$("mtu").value=d.uplink_mtu||1400;mtuModeUi()}
+  mtuNow()}catch(e){}}
+function mtuNow(){const e=S&&S.engine;$("mtuNow").textContent=e&&e.uplink_mtu&&S.hotspot.connected?`${e.uplink_mtu} bytes (${e.uplink_mtu_source})`:"not connected"}
+$("mtuMode").onchange=mtuModeUi;
+$("setForm").onsubmit=async e=>{e.preventDefault();try{const mtu=$("mtuMode").value==="manual"?parseInt($("mtu").value,10):0;
+  const d=await api("/api/settings",{idle_timeout_s:parseInt($("idle").value,10),uplink_mtu:mtu});
+  toast(`Saved: disconnect delay ${d.idle_timeout_s} s, MTU ${d.uplink_mtu||"auto-detect"}`)}catch(x){fail(x)}};
 
 /* ---------------- event wiring (no inline handlers: the CSP only allows this nonce'd script) ---------------- */
 const ACTIONS={showSetup,endTest,startTest,openScan,closeAll,saveHsForm,doScan,skipSetup,

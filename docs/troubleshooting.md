@@ -99,6 +99,15 @@ Failover* is running it stays connected until you press *End Test*. Check
 `sudo uhg status` for `demand`: if it stays above 0, something on your network is still
 using the backup WAN (e.g. a policy route in UniFi pinning a client to it).
 
+**On the hotspot, some sites load but images or downloads stall.** This is an MTU
+problem: the phone's mobile connection carries smaller packets than the tunnel, and the
+"too big" messages get lost. On the dashboard, *Hotspot Link → MTU* shows the value in use.
+If it says *safe default (could not measure)* or the problem persists with the detected
+value, set *Settings → Hotspot MTU* to *Manual* and 1280 (always works), then raise it
+until things break if you want the last few percent of throughput. To check by hand while
+the hotspot is connected:
+`ping -M do -s 1372 -I <hotspot IP> 1.1.1.1` (1372 + 28 = 1400 bytes).
+
 ## Web interface
 
 **Forgot the password:**
