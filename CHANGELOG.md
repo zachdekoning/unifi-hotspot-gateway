@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `update.sh`: pulls the latest version and runs the installer only if new commits arrived.
+  Works from any directory; `--check`, `--force`, and `--` to pass installer options.
 - Hotspot MTU: detected automatically after each hotspot join (don't-fragment probe that
   also catches networks that silently drop large packets), or set by hand in *Settings*
   (`uplink_mtu`). TCP MSS is clamped to it in both directions, and oversized non-TCP

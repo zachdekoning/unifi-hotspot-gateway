@@ -187,10 +187,21 @@ journalctl -u uhg -f       # live log
 ### Updating
 
 ```bash
-cd unifi-hotspot-gateway && git pull && sudo ./install.sh
+~/unifi-hotspot-gateway/update.sh
 ```
 
-Settings, hotspots and adoption are kept.
+`update.sh` works from any directory. It pulls the latest version and runs the installer
+(asking for `sudo`) only if new commits arrived; otherwise it says it's already up to date.
+Settings, hotspots and adoption are kept. Options:
+
+| | |
+|---|---|
+| `--check` | only report whether an update is available (exit code 10 if so) |
+| `--force` | reinstall even if nothing new was pulled |
+| `-- <options>` | pass options to `install.sh`, e.g. `-- --no-start` |
+
+It only fast-forwards: if you edited files in the checkout and they clash with the update,
+it stops with git's message and installs nothing.
 
 ### Uninstalling
 
