@@ -153,8 +153,30 @@ class Datapath:
                     r(f"sysctl -qw {k}={v}")
                 self._addr = want_addr
             self._rules()
+            self._pass_host_firewall()
             r(f"ip route replace {self.peer_ip}/32 dev {cfg.gre_iface} table {cfg.route_table}")
             return True
+
+    @property
+    def _firewall_exceptions(self) -> tuple:
+        g = self.cfg.gre_iface
+        return (f"ts-input -i {g}", f"DOCKER-USER -i {g}", f"DOCKER-USER -o {g}")
+
+    def _pass_host_firewall(self) -> None:
+        """Let tunnel traffic past the firewall rules of other software on this host. An accept in
+        our own nftables table can't do that: a drop in any table wins. Our table still filters
+        everything on gre1 itself, so these exceptions open nothing up.
+
+        Tailscale: `ts-input` drops 100.64.0.0/10, which contains UniFi's tunnel addresses, from
+        all interfaces but its own: UniFi's health checks would never reach us.
+        Docker: sets the FORWARD policy to drop; `DOCKER-USER` is its hook for exceptions.
+
+        Both rebuild their chains when they restart, hence the re-check with every ensure_gre.
+        Where a chain (or iptables) doesn't exist the commands fail and change nothing.
+        """
+        for spec in self._firewall_exceptions:
+            if self.run(f"iptables -w 5 -C {spec} -j ACCEPT").returncode:
+                self.run(f"iptables -w 5 -I {spec} -j ACCEPT")
 
     def _rules(self) -> None:
         """Ensure prefs 1000/1001 exist exactly once (1002 is owned by set_uplink)."""
@@ -367,6 +389,8 @@ class Datapath:
     def teardown(self) -> None:
         r = self.run
         r("nft delete table inet uhg")
+        for spec in self._firewall_exceptions:
+            r(f"iptables -w 5 -D {spec} -j ACCEPT")
         for pref in RULE_PREFS:
             r(f"ip rule del pref {pref}")
         r(f"ip route flush table {self.cfg.route_table}")

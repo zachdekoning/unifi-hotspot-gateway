@@ -1,0 +1,5 @@
+*
+!uhg
+!docker
+**/__pycache__
+**/*.pyc

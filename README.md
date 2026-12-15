@@ -221,6 +221,7 @@ unless you delete it. Then **Forget** the device in UniFi Network, which also re
 | [How it works](docs/how-it-works.md) | The idea, the failover lifecycle and the trade-offs, without code |
 | [Architecture](docs/architecture.md) | Technical reference: protocol, adoption, tunnel, datapath, state machine, web API |
 | [Configuration](docs/configuration.md) | Every setting in `/etc/uhg/config.json` |
+| [Running in a container](docs/container.md) | Docker and Kubernetes: what the image needs from the host |
 | [Troubleshooting](docs/troubleshooting.md) | Adoption, hotspot and failover problems, and how to diagnose them |
 | [Security](SECURITY.md) | Security model and how to report a vulnerability |
 | [Contributing](CONTRIBUTING.md) | Development setup and the test suites |

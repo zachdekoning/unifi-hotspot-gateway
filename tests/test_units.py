@@ -213,6 +213,71 @@ class ExternalValues(unittest.TestCase):
         self.assertEqual(d.upstream, ["172.20.10.1"])
 
 
+class HostFirewall(unittest.TestCase):
+    """Tailscale and Docker drop tunnel traffic unless gre1 is accepted in their chains."""
+
+    def _history(self, check_rc):
+        import subprocess
+        from uhg.config import Config
+        from uhg.datapath import Datapath
+        history = []
+
+        def run(cmd, check=False, stdin=None):
+            history.append(cmd)
+            return subprocess.CompletedProcess([], check_rc if " -C " in cmd else 0, "", "")
+        Datapath(Config(), run=run, gre_kind="existing")._pass_host_firewall()
+        return [c for c in history if " -I " in c]
+
+    def test_missing_rules_are_inserted(self):
+        self.assertEqual(self._history(1), ["iptables -w 5 -I ts-input -i gre1 -j ACCEPT",
+                                            "iptables -w 5 -I DOCKER-USER -i gre1 -j ACCEPT",
+                                            "iptables -w 5 -I DOCKER-USER -o gre1 -j ACCEPT"])
+
+    def test_existing_rules_are_not_duplicated(self):
+        self.assertEqual(self._history(0), [])
+
+
+class DeviceMAC(unittest.TestCase):
+    """A different MAC is a different device to UniFi: the old adoption must not survive it."""
+    HOST, OWN = "74:ac:b9:00:00:01", "02:11:22:33:44:55"
+
+    def setUp(self):
+        import tempfile
+        from uhg.config import Config, State
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cfg, self.state = Config(), State(Path(tmp.name) / "state.json")
+        self.state.update(authkey="k", adopted=True)
+
+    def _set(self, mac, current):
+        from uhg.config import set_device_mac
+        return set_device_mac(self.cfg, self.state, mac, current)
+
+    def test_new_mac_resets_adoption(self):
+        self.assertTrue(self._set("02-11-22-33-44-55", self.HOST))
+        self.assertEqual(self.cfg.device_mac, self.OWN)
+        self.assertIsNone(self.state.get("authkey"))
+
+    def test_same_mac_keeps_adoption(self):
+        self.assertFalse(self._set(self.OWN.upper(), self.OWN))
+        self.assertFalse(self._set(self.HOST, self.HOST.upper()))
+        self.assertEqual(self.state.get("authkey"), "k")
+
+    def test_invalid_mac_changes_nothing(self):
+        for mac in ("", "nonsense", "02:11:22:33:44", "00:00:00:00:00:00", "03:11:22:33:44:55", self.OWN + "\nx"):
+            with self.subTest(mac), self.assertRaises(ValueError):
+                self._set(mac, self.HOST)
+        self.assertEqual((self.cfg.device_mac, self.state.get("authkey")), ("", "k"))
+
+
+class NoSystemd(unittest.TestCase):
+    def test_cli_works_without_systemctl(self):
+        from unittest import mock
+        from uhg import main
+        with mock.patch("subprocess.run", side_effect=FileNotFoundError("systemctl")):
+            self.assertFalse(main.systemctl("is-active", "x"))
+
+
 class PathMTU(unittest.TestCase):
     """Hotspot path MTU: probing, route MTU lock and MSS clamp."""
 

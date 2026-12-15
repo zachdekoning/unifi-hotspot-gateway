@@ -103,14 +103,22 @@ class Daemon:
             self.dp.teardown()
 
 
+def systemctl(*args: str) -> bool:
+    """False if the command failed or there is no systemd here (e.g. in a container)."""
+    import subprocess
+    try:
+        return subprocess.run(["systemctl", *args], check=False).returncode == 0
+    except FileNotFoundError:
+        return False
+
+
 def web_urls(cfg: Config) -> list[str]:
     from . import sysinfo
     ip = (sysinfo.iface_ipv4(cfg.lan_iface) or ("",))[0]
     urls = [f"http://{ip}:{cfg.web_port}/"] if ip else []
     import socket
-    import subprocess
     # <hostname>.local only resolves when mDNS (avahi) is running on this host
-    if subprocess.run(["systemctl", "is-active", "--quiet", "avahi-daemon"], check=False).returncode == 0:
+    if systemctl("is-active", "--quiet", "avahi-daemon"):
         urls.append(f"http://{socket.gethostname()}.local:{cfg.web_port}/")
     return urls
 
@@ -132,8 +140,8 @@ def main(argv=None) -> int:
     if a.cmd == "reset-password":
         cfg.web_password_hash = cfg.web_password = ""
         cfg.save()
-        import subprocess
-        subprocess.run(["systemctl", "try-restart", "uhg"], check=False)
+        if not systemctl("try-restart", "uhg"):
+            print("restart uhg (or its container) now for this to take effect")
         print("web UI password cleared. Open the web UI from your local network to set a new one:")
         for u in web_urls(cfg):
             print("   ", u)

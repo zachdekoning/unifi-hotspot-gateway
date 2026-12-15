@@ -18,7 +18,7 @@ Keys you leave out take their default values. Unknown keys are ignored.
 |---|---|---|
 | `lan_iface` | detected | Wired interface on the UniFi LAN. The GRE tunnel runs over it, and its MAC is the device's identity in UniFi. Set by the installer (`UHG_LAN=` to override) |
 | `wifi_iface` | detected | Wi-Fi interface used to join hotspots (`UHG_WIFI=` to override) |
-| `device_mac` | `""` | Override the MAC reported to UniFi. Empty = MAC of `lan_iface` |
+| `device_mac` | `""` | Override the MAC reported to UniFi. Empty = MAC of `lan_iface`. In a container, set it with `UHG_MAC=` ([details](container.md#a-mac-address-of-its-own)) |
 | `hostname` | `"U5G-Max"` | Hostname reported to UniFi |
 | `country` | `"US"` | ISO 3166 country code reported as the "radio" country |
 | `model`, `model_display` | `UMBBE630`, `U5G Max` | The emulated device. Don't change these unless you know UniFi supports the alternative |

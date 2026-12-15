@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -149,6 +150,22 @@ def _atomic_write(path: Path, text: str, mode: int = 0o644) -> None:
     with os.fdopen(fd, "w") as f:
         f.write(text)
     os.replace(tmp, path)
+
+
+def set_device_mac(cfg: Config, state: State, mac: str, current: str) -> bool:
+    """Report `mac` to UniFi instead of `current`. UniFi identifies devices by MAC, so a different
+    one is a new device and can't use the old one's adoption. Returns True if the adoption was
+    reset. The caller saves cfg afterwards: if that never happens, the next start does it again."""
+    mac = mac.strip().lower().replace("-", ":")
+    if not re.fullmatch(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}", mac) or mac == "00:00:00:00:00:00":
+        raise ValueError(f"not a MAC address: {mac!r}")
+    if int(mac[:2], 16) & 1:
+        raise ValueError(f"{mac} is a multicast address; the first byte must be even, e.g. 02")
+    cfg.device_mac = mac
+    if mac == current.lower():
+        return False
+    state.reset_adoption()
+    return True
 
 
 def parse_kv(text: str) -> dict[str, str]:
